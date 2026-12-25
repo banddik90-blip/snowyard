@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#172d72" />
+    <meta
+      name="description"
+      content="Слепи снеговика, наряди ёлку и подари друзьям свой снежный двор. Зимний конструктор в браузере."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Снежный двор" />
+    <meta property="og:description" content="Слепи снеговиков, укрась двор и поделись им с друзьями." />
+    <meta property="og:image" content="https://banddik90-blip.github.io/snowyard/assets/preview.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <title>Снежный двор</title>
+    <link rel="icon" href="assets/snow.svg" />
+    <link rel="preload" href="assets/evening.webp" as="image" />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="model.js"></script>
+    <script defer src="art.js"></script>
+    <script defer src="ui.js"></script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <main id="stage" aria-label="Зимний двор">
+      <div id="world">
+        <img id="landscape" src="assets/evening.webp" alt="" draggable="false" />
+        <div id="objects"></div>
+      </div>
+      <canvas id="flakes" aria-hidden="true"></canvas>
+    </main>
+    <header class="edit">
+      <h1 id="brand"><span id="mascot"></span>Снежный двор</h1>
+      <div class="top">
+        <button class="glass" data-do="gallery" data-icon="gallery" aria-label="Мои дворы" title="Мои дворы">
+          <span>Мои дворы</span>
+        </button>
+        <button
+          class="glass"
+          data-do="watch"
+          data-icon="play"
+          aria-label="Смотреть"
+          title="Смотреть без панелей"
+        >
+          <span>Смотреть</span>
+        </button>
+        <button class="gold" data-do="share" data-icon="share" aria-label="Поделиться" title="Поделиться">
+          <span>Поделиться</span>
+        </button>
+      </div>
+    </header>
+    <div id="watchBar">
+      <button
+        class="glass"
+        data-do="photo"
+        data-icon="camera"
+        aria-label="Сохранить картинку"
+        title="Сохранить картинку"
+      ></button>
+      <button class="glass" data-do="full" data-icon="full" aria-label="На весь экран"></button>
+      <button class="gold" data-do="edit" data-icon="edit"><span>В редактор</span></button>
+    </div>
+    <nav class="edit" aria-label="Инструменты">
+      <div class="rounds left">
+        <button data-do="undo" data-icon="undo" title="Отменить (Ctrl + Z)" aria-label="Отменить"></button>
+        <button data-do="redo" data-icon="redo" title="Повторить (Ctrl + Y)" aria-label="Повторить"></button>
+      </div>
+      <div id="dock"></div>
+      <div class="rounds right">
+        <button data-do="help" data-icon="help" title="Как играть" aria-label="Как играть"></button>
+        <button data-do="full" data-icon="full" aria-label="На весь экран" title="На весь экран"></button>
+      </div>
+    </nav>
+    <button id="resetZoom" class="glass" data-do="reset" data-icon="zoom" hidden>Общий вид</button>
+    <section id="palette" class="panel edit" aria-label="Палитра" hidden></section>
+    <section id="editor" class="panel edit" aria-label="Настройки предмета" hidden></section>
+    <dialog id="modal" aria-labelledby="modalName"></dialog>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <noscript>Чтобы слепить снеговика, разреши JavaScript в браузере.</noscript>
+  </body>
+</html>
