@@ -3,7 +3,8 @@ const Space = (() => {
   const { clamp } = old;
   // Append new types after the fixed v1 table. All IDs still occupy one byte.
   const goose = old.types.length;
-  const types = [...old.types, 'Гусь'];
+  const bauble = goose + 1;
+  const types = [...old.types, 'Гусь', 'Ёлочный шар'];
   const isResident = (type) => type === goose || (Number.isInteger(type) && type >= 0 && type < 4);
   const onFoot = (type) => isResident(type) && type !== 3;
   const world = {
@@ -174,6 +175,7 @@ const Space = (() => {
   const api = {
     types,
     goose,
+    bauble,
     isResident,
     onFoot,
     count,
@@ -201,6 +203,7 @@ const Space = (() => {
     [0.4, 1.61, 0.14],
     [1.09, 3.54, 1.09],
     [0.48, 1.66, 0.72],
+    [0.42, 1.1, 0.42],
   ];
   function ground(s, x, z) {
     const u = clamp((x * 2) / s.width, -1, 1),
@@ -260,7 +263,7 @@ const Space = (() => {
     return q;
   }
   function radius(q) {
-    const r = [0.68, 0.37, 0.38, 0.24, 0.89, 0.45, 0.17, 0.73, 0.38, 0.15, 0.89, 0.48][q.type];
+    const r = [0.68, 0.37, 0.38, 0.24, 0.89, 0.45, 0.17, 0.73, 0.38, 0.15, 0.89, 0.48, 0.41][q.type];
     return r * Math.max(q.sx, q.sz) * 0.01;
   }
   function bottom(s, q, x = q.x, z = q.z) {
@@ -320,7 +323,7 @@ const Space = (() => {
       )
     )
       return 'object';
-    return [5, 9].includes(q.type) ? 'cord' : 'drift';
+    return [5, 9, bauble].includes(q.type) ? 'cord' : 'drift';
   }
   Object.assign(api, { bounds, ground, wrap, fit, place, arrange, conflict, radius, support });
   function walkers(s, snapshot = []) {

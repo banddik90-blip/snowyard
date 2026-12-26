@@ -22,6 +22,7 @@ async (page) => {
   })
   try {
     await p.goto(url)
+    if (await p.locator('#arrival').isVisible()) await p.locator('#enterYard').click()
     await click('Пауза')
     const share = await p.evaluate(() => {
       const s = Studio.fresh(true)
@@ -65,7 +66,7 @@ async (page) => {
     await p.keyboard.press('Escape')
     await click('Мои дворы')
     await p.locator('#importFile').setInputFiles('output/playwright/camera-test.json')
-    await p.locator('dialog').waitFor({ state: 'hidden' })
+    await p.locator('#modal').waitFor({ state: 'hidden' })
     await click('Смотреть')
     const mode = async () =>
       [await p.locator('#cameraPath').inputValue(), await p.locator('#hero').inputValue()].join('/')

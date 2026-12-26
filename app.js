@@ -1,4 +1,8 @@
 import { createView } from './view.js';
+import { createWelcome } from './welcome.js';
+import { createPost } from './post.js';
+import { night } from './stars.js';
+import { invitePanel, readNote } from './invites.js';
 (() => {
   'use strict';
   if (
@@ -96,7 +100,7 @@ import { createView } from './view.js';
   let previewTimer;
   function preview() {
     clearTimeout(previewTimer);
-    if (shared || !scene || !disk) return;
+    if (shared || !scene || !disk || welcome.opened) return;
     try {
       localStorage.setItem(previewKey + active, view.shot('image/jpeg', 182));
     } catch {}
@@ -114,6 +118,21 @@ import { createView } from './view.js';
   }
   function record(before) {
     if (!before || shared || JSON.stringify(before) === JSON.stringify(scene)) return;
+    const named = scene.items[selection];
+    if (
+      named?.label?.trim() &&
+      Space.isResident(named.type) &&
+      before.items[selection] &&
+      before.items[selection].label !== named.label &&
+      before.items.length === scene.items.length
+    )
+      post.action('name', 0);
+    if (
+      named?.type === 0 &&
+      before.items.length === scene.items.length &&
+      JSON.stringify(before.items[selection]) !== JSON.stringify(scene.items[selection])
+    )
+      welcome.event('modify');
     past.push(before);
     if (past.length > 80) past.shift();
     future = [];
@@ -131,6 +150,7 @@ import { createView } from './view.js';
     sync();
   }
   function cleanURL() {
+    $('#giftNote').hidden = true;
     if (location.search || location.hash) history.replaceState(null, '', location.pathname);
   }
   function replaceScene(next) {
@@ -150,16 +170,21 @@ import { createView } from './view.js';
     if (!external && persist) save();
     watch(external);
   }
-  function start() {
+  function start(first = false) {
+    welcome.stop();
     const wall = new URLSearchParams(location.search).has('wallpaper');
-    const incoming = Studio.unpack(location.hash);
+    const { sceneHash, text } = readNote(location.hash);
+    const incoming = Studio.unpack(sceneHash);
     if (!active) {
       active = id();
       saved[active] = Studio.fresh();
     }
     // Opening a partly readable gallery must not rewrite the source on startup.
     openScene(incoming || saved[active], !!incoming, !Object.keys(protectedEntries).length);
-    if (location.hash && !incoming) toast('Ссылка повреждена. Открыт твой двор.');
+    if (sceneHash && !incoming) toast('Ссылка повреждена. Открыт твой двор.');
+    $('#giftNote span').textContent = text;
+    $('#giftNote').hidden = !(text && (incoming || !sceneHash) && !wall);
+    $('#giftNote button').onclick = () => ($('#giftNote').hidden = true);
     wallLocked = wall;
     if (wall) {
       watch(true);
@@ -168,6 +193,15 @@ import { createView } from './view.js';
     if (!disk) toast('Галерея недоступна. Сохрани двор через «Поделиться».');
     else if (Object.keys(protectedEntries).length)
       toast('Часть дворов не открылась. Исходные данные сохранены.');
+    const query = new URLSearchParams(location.search);
+    if (
+      first &&
+      !location.hash &&
+      !wall &&
+      !query.has('safe') &&
+      (query.has('welcome') || (disk && !welcome.seenBefore()))
+    )
+      welcome.open();
   }
   function titleFor(name) {
     const names = Object.values(saved).map((q) => q.name);
@@ -201,6 +235,9 @@ import { createView } from './view.js';
       $('#hero').hidden = mode !== 3;
     },
     stats: setMeter,
+    carrot: () => {
+      if (!shared) post.action('carrot', 0);
+    },
     bait: (on) => $('[data-do=bait]').setAttribute('aria-pressed', on),
     choose,
     inspect,
@@ -213,6 +250,7 @@ import { createView } from './view.js';
     view.update(scene, reset);
     $('#frost').style.opacity = scene.frost / 100;
     $('#total').textContent = scene.items.length;
+    $('#emptyYard').hidden = scene.items.length !== 0;
     $('#yardName').textContent = scene.name === 'Мой дворик' ? 'Снежный двор' : scene.name;
   }
   function resetView() {
@@ -262,7 +300,10 @@ import { createView } from './view.js';
     }
     selection = i;
     view.select(i, mode);
-    if (!dragging) inspect();
+    if (!dragging) {
+      inspect();
+      if (scene.items[i].type === 0) welcome.event('pick');
+    }
   }
   function inspect() {
     if (selection < 0 || !scene.items[selection]) return;
@@ -288,6 +329,7 @@ import { createView } from './view.js';
     editor.hidden = false;
   }
   function config(page = 0) {
+    welcome.event('settings');
     closeTools();
     side(Panels.environment(scene, page));
   }
@@ -374,15 +416,20 @@ import { createView } from './view.js';
     scene.items.push(fit);
     return scene.items.length - 1;
   }
-  function add(data, clone = false) {
+  function add(data, clone = false, number = quantity) {
     closeTools();
     const before = copy(scene),
       target = view.aim();
     let index = -1;
-    for (let j = 0; j < (clone ? 1 : quantity); j++) {
+    for (let j = 0; j < (clone ? 1 : number); j++) {
       const q = clone
         ? { ...data, x: data.x + 60 }
-        : { ...Studio.convert(data), x: Math.round(target.x * 100), z: Math.round(target.z * 100) };
+        : {
+            ...Studio.convert(data),
+            label: data.label ?? '',
+            x: Math.round(target.x * 100),
+            z: Math.round(target.z * 100),
+          };
       if (clone) delete q.follow;
       const i = insert(q);
       if (i < 0) {
@@ -393,6 +440,8 @@ import { createView } from './view.js';
     if (index === -1) return;
     render();
     record(before);
+    if (!clone && data.type !== Space.bauble)
+      post.action(data.type === 0 ? 0 : Space.isResident(data.type) ? 1 : 2, data.type);
     choose(index);
   }
   function pick(j) {
@@ -407,6 +456,7 @@ import { createView } from './view.js';
     }
     const before = copy(scene);
     scene[tab === 3 ? 'weather' : 'bg'] = j;
+    post.action(tab, j);
     render();
     record(before);
     palette.querySelectorAll('[data-pick]').forEach((el, i) => el.classList.toggle('on', i === j));
@@ -444,7 +494,8 @@ import { createView } from './view.js';
           q.sx = q.sy = q.sz = Math.round(paintType.size * (0.46 + Math.random() * 0.42));
           q.yaw = Math.round(Math.random() * 360 - 180);
         }
-        if (insert(q, true) < 0 && tool === 'place') toast('Выбери свободное место');
+        if (insert(q, true) >= 0) post.action(2, q.type);
+        else if (tool === 'place') toast('Выбери свободное место');
       }
     }
     render();
@@ -715,19 +766,18 @@ import { createView } from './view.js';
     a.href = view.shot(kind === 'jpg' ? 'image/jpeg' : 'image/png');
     if (kind === 'card') a.href = await postcard(a.href, scene.name);
     a.click();
+    if (!shared) post.action('photo', 0);
     if ($('#feedback')) $('#feedback').textContent = 'Картинка готова!';
   }
   function help() {
-    popup(
-      'Как играть',
-      `<p><strong>Осмотр.</strong> Потяни фон левой кнопкой, чтобы облететь двор, правой — чтобы сдвинуть камеру. Колёсико приближает. Клавиша F возвращает общий вид.</p>
+    welcome.help();
+  }
+  const helpText = `<p><strong>Осмотр.</strong> Потяни фон левой кнопкой, чтобы облететь двор, правой — чтобы сдвинуть камеру. Колёсико приближает. Клавиша F возвращает общий вид.</p>
    <p><strong>Предмет.</strong> Перетаскивай его по снегу. С Alt вращай вокруг вертикальной оси. Двойной щелчок приближает. Во вкладках «Место», «Поворот» и «Размер» тяни цветные оси или ползунки. X отвечает за ширину, Y за высоту, Z за глубину.</p>
    <p><strong>Прогулка.</strong> Выбранный персонаж останавливается. Для точной расстановки открой «Место» или включи сетку справа. Там же можно запомнить три положения камеры. В ссылке остаётся стартовая точка.</p>
    <p><strong>Декор.</strong> Включи кисть и выбери предмет. Shift + щелчок ставит его на другой объект. Ластик убирает декор.</p>
    <p><strong>Смотреть.</strong> Выбери обзор или слежение. Стрелка меняет вид героя. Нажми на снеговика, чтобы бросить снежок. Чтобы собрать компанию, нажми на морковку и выбери место на снегу. Пробел ставит прогулки на паузу.</p>
-   <p><strong>Клавиши.</strong> Стрелки перемещают объект, Q и E поворачивают его. Ctrl + D создаёт копию, Delete удаляет, Ctrl + Z и Ctrl + Y отменяют и возвращают действие. Esc закрывает панель.</p>`
-    );
-  }
+   <p><strong>Клавиши.</strong> Стрелки перемещают объект, Q и E поворачивают его. Ctrl + D создаёт копию, Delete удаляет, Ctrl + Z и Ctrl + Y отменяют и возвращают действие. Esc закрывает панель.</p>`;
   function wake() {
     if (!watching || wallLocked) return;
     document.body.classList.remove('asleep');
@@ -737,6 +787,7 @@ import { createView } from './view.js';
     }, 3000);
   }
   function watch(on) {
+    if (on) welcome.stop();
     closeTools();
     watching = on;
     if (!on) wallLocked = false;
@@ -894,34 +945,9 @@ import { createView } from './view.js';
     }
   });
   function share() {
+    welcome.event('share');
     closeTools();
-    popup(
-      'Поделиться двором',
-      `<p>По ссылке откроется копия двора. Твои следующие изменения останутся у тебя.</p>
-      <p id="cameraNote" hidden></p>
-      <div class="pair"><input aria-label="Ссылка на двор" readonly>${btn('link', 'link', 'Копировать', 'primary', true)}</div>
-      <label class="check"><input type="checkbox"> Открыть как заставку без кнопок</label>
-      <p>Если ссылка не помещается в сообщение, отправь файл. Его можно открыть в «Моих дворах».</p>
-      ${btn('export', 'copy', 'Файл двора', 'secondary wide', true)}
-      <div class="foot">${btn('photo', 'camera', 'Скачать PNG', 'secondary', true)}${btn('jpeg', 'camera', 'JPEG', 'secondary', true)}</div><button class="secondary wide card" data-do="card">Открытка с названием · PNG</button><p role="status" id="feedback"></p>`
-    );
-    const followed = scene.items.find((q) => q.follow);
-    if (followed) {
-      $('#cameraNote').hidden = false;
-      $('#cameraNote').textContent =
-        'Камера будет следить за героем «' +
-        (followed.label || Space.types[followed.type]) +
-        '». Для обзора всего двора выбери свободную камеру в режиме просмотра.';
-    }
-    const input = modal.querySelector('[readonly]'),
-      mode = modal.querySelector('[type=checkbox]');
-    function refresh() {
-      input.value = entryURL + (mode.checked ? '?wallpaper=1' : '') + Studio.pack(scene);
-      $('#feedback').textContent = mode.checked ? 'Чтобы вернуть кнопки, щёлкни по фону.' : '';
-    }
-    input.onfocus = () => input.select();
-    mode.onchange = refresh;
-    refresh();
+    invitePanel({ popup, scene, view, entryURL });
   }
   async function copyLink() {
     const input = modal.querySelector('[readonly]'),
@@ -947,6 +973,26 @@ import { createView } from './view.js';
     });
   }
   const commands = {
+    letters: () => {
+      welcome.stop();
+      closeTools();
+      post.open();
+    },
+    quitHunt: edit,
+    firstSnow: () => add(UI.options[0][0], false, 1),
+    firstGoose: () => add(UI.options[1][3], false, 1),
+    snow: () => showTab(0),
+    groundSettings: () => config(1),
+    lights: () => config(2),
+    air: () => config(3),
+    randomDress: () => {
+      const current = scene.items[selection];
+      if (current?.type !== 0) return;
+      const options = UI.options[0].filter((q) => !Studio.dressedAs(current, q));
+      const picked = options[Math.floor(Math.random() * options.length)];
+      modify(selection, Studio.outfit(Studio.convert(picked)));
+      inspect();
+    },
     watch: () => watch(true),
     edit,
     gallery: () => gallery(),
@@ -1036,7 +1082,7 @@ import { createView } from './view.js';
     pause,
     quality,
     front: () => {
-      if (watching) selectCamera(0);
+      if (watching && $('#hunt').hidden) selectCamera(0);
       else view.cameraMode(0);
       resetView();
     },
@@ -1132,8 +1178,17 @@ import { createView } from './view.js';
     }
   });
   document.addEventListener('keydown', (e) => {
-    if (modal.open) return;
+    if (modal.open || welcome.opened) return;
+    if (e.key === 'F1' && !watching) {
+      e.preventDefault();
+      help();
+      return;
+    }
     if (e.key === 'Escape') {
+      if (welcome.teaching) {
+        welcome.stop();
+        return;
+      }
       if (watching) {
         if (!shared) edit();
         else wake();
@@ -1200,6 +1255,7 @@ import { createView } from './view.js';
   window.addEventListener('pointermove', wake, { passive: true });
   document.addEventListener('fullscreenchange', updateFull);
   window.addEventListener('hashchange', () => {
+    welcome.leave();
     modal.close();
     if (disk) load();
     start();
@@ -1246,7 +1302,67 @@ import { createView } from './view.js';
     });
     $('#canvas').addEventListener('webglcontextrestored', () => location.reload());
   }
+  const welcome = createWelcome({
+    view,
+    popup,
+    helpText,
+    prepare: () => {
+      closeTools();
+      resetView();
+    },
+    restore: () => {
+      render(true);
+      resetView();
+    },
+    openMail: () => commands.letters(),
+    run: (command) => commands[command](),
+  });
+  const post = createPost({
+    popup,
+    toast,
+    night,
+    coverOpen: () => welcome.opened,
+    hunt: (find) => {
+      watch(true);
+      if (paused) pause();
+      view.hunt(find);
+    },
+    put: (data) => add(data, false, 1),
+    go: (t, id) => {
+      closeTools();
+      if (t === 'carrot') {
+        watch(true);
+        view.cameraMode(0);
+        resetView();
+        if (paused) pause();
+        view.bait();
+        return;
+      }
+      if (t === 'photo') {
+        share();
+        return;
+      }
+      if (t === 'name') {
+        const i = scene.items.findIndex((q) => Space.isResident(q.type));
+        if (i < 0) {
+          showTab(0);
+          return;
+        }
+        choose(i);
+        $('#residentName')?.select();
+        return;
+      }
+      showTab(t);
+      const target = palette.querySelector(
+        '[data-pick="' + (t < 3 ? UI.options[t].findIndex((q) => q.type === id) : id) + '"]'
+      );
+      target?.scrollIntoView({ block: 'nearest', inline: 'center' });
+      target?.classList.add('mailTarget');
+      target?.focus({ preventScroll: true });
+    },
+  });
+  $('#hunt [data-hint]').onclick = () => view.hint();
   updateFull();
   load();
-  start();
+  start(true);
 })();

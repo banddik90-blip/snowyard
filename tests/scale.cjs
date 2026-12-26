@@ -15,6 +15,7 @@ async (page) => {
     p.setDefaultTimeout(7500)
     p.on('pageerror', (e) => errors.push(e.message))
     await p.goto(base)
+    if (await p.locator('#arrival').isVisible()) await p.locator('#enterYard').click()
     await p.locator('[data-tab]').first().waitFor({ state: 'attached' })
     return p
   }

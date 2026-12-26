@@ -24,6 +24,7 @@ async (page) => {
   const photo = async (n) => p.screenshot({ path: 'output/playwright/' + n + '.jpg', quality: 94 })
   try {
     await p.goto(page.url().split('#')[0].split('?')[0])
+    if (await p.locator('#arrival').isVisible()) await p.locator('#enterYard').click()
     await click('Мои дворы')
     await click('Новый двор')
     await click('Пауза')
@@ -61,7 +62,7 @@ async (page) => {
     await p.keyboard.press('Escape')
     await click('Мои дворы')
     await p.locator('#importFile').setInputFiles('output/playwright/goose-export.json')
-    await p.locator('dialog').waitFor({ state: 'hidden' })
+    await p.locator('#modal').waitFor({ state: 'hidden' })
     expect((await doc()).items[0].flip === 1, 'Файл сохраняет отражение')
     await p.goto(link)
     await p.getByLabel('Режим камеры').selectOption('3')

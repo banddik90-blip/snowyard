@@ -1047,9 +1047,63 @@ export function pine(p, decorated = false, col = 0xc4242a, distant = false) {
     ball(p, 0xffed7d, 0, h, 0.055, 0.05, 0.05, 0.02, 'glow');
   }
 }
+function bauble(q, p) {
+  const gold = 0xffbe38,
+    pale = 0xffec9e;
+  ball(p, yarn[q.color], 0, 0.44, 0, 0.4, 0.42, 0.4, 'glass', 38);
+  cyl(p, gold, 0, 0.04, 0, 0.19, 0.23, 0.08, 'gold');
+  cyl(p, gold, 0, 0.87, 0, 0.103, 0.119, 0.1, 'gold');
+  ring(p, gold, 0.99, 0.085, 0.018, 'gold').rotation.x = 0;
+  for (const height of [0.175, 0.705]) ring(p, gold, height, 0.313, 0.016, 'gold');
+  for (let i = 0; i < 18; i++) {
+    const a = (TAU * i) / 18;
+    for (const y of [0.23, 0.65])
+      ball(p, pale, Math.cos(a) * 0.35, y, Math.sin(a) * 0.35, 0.016, 0.02, 0.016, 'glow', 8);
+  }
+  for (const angle of [0, Math.PI]) {
+    const face = group(p, 0, 0.44, 0);
+    face.rotation.y = angle;
+    const rim = ring(face, gold, 0, 0.17, 0.011, 'gold');
+    rim.rotation.x = 0;
+    rim.position.z = 0.367;
+    ball(face, 0x18306c, 0, 0, 0.37, 0.17, 0.17, 0.055, 'glass', 26);
+    const line = (x, y, X, Y, r = 0.011) => rod(face, pale, [x, y, 0.43], [X, Y, 0.43], r, 'glow');
+    if (q.extra === 0) {
+      for (let j = 0; j < 4; j++) {
+        const a = (j * Math.PI) / 4,
+          len = j % 2 ? 0.091 : 0.132;
+        line(-len * Math.cos(a), -len * Math.sin(a), len * Math.cos(a), len * Math.sin(a));
+      }
+      ball(face, pale, 0, 0, 0.43, 0.042, 0.042, 0.022, 'glow');
+    } else if (q.extra === 1) flake(face, 0, 0, 0.432, 0.126);
+    else if (q.extra === 2) {
+      line(0, -0.12, 0, 0.12);
+      for (const h of [0, 0.056, 0.11])
+        for (const dir of [-1, 1]) line(0, h, dir * (0.099 - h * 0.35), h - 0.075, 0.014);
+    } else if (q.extra === 3) {
+      ball(face, pale, 0, 0, 0.428, 0.109, 0.109, 0.016, 'glow', 24);
+      ball(face, 0x18306c, 0.048, 0.036, 0.44, 0.089, 0.089, 0.015, 'soft', 24);
+    } else if (q.extra === 4) {
+      for (let i = 1; i < 15; i++) {
+        const t = i * 0.008;
+        line(-t, -0.1 + t * 1.3, t, -0.1 + t * 1.3, 0.011);
+      }
+      for (const x of [-0.055, 0.055]) ball(face, pale, x, 0.05, 0.43, 0.06, 0.055, 0.014, 'glow');
+    } else {
+      for (const x of [-0.099, 0.099]) {
+        line(0, 0.127, x, 0, 0.016);
+        line(0, -0.127, x, 0, 0.016);
+      }
+      ball(face, pale, 0, 0, 0.432, 0.028, 0.028, 0.012, 'glow');
+    }
+  }
+}
 function decoration(q, p) {
   const c = yarn[q.color];
   switch (q.type) {
+    case Space.bauble:
+      bauble(q, p);
+      break;
     case 4:
     case 10:
       pine(p, q.type === 4, c);

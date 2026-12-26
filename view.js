@@ -1,4 +1,5 @@
 import { playfield } from './playfield.js';
+import { starlight } from './stars.js';
 import * as T from './assets/three.js';
 import { model } from './sculpt.js';
 import { landscape, spot } from './land.js';
@@ -241,7 +242,9 @@ export function createView(canvas, events) {
     mouse = null,
     frames = 0,
     stampTime = 0;
+  const stars = starlight(world, cam, recall);
   function clearGame() {
+    stars.stop();
     bait = false;
     toys.clear();
     motion?.react?.('clear', 0, 0);
@@ -670,9 +673,11 @@ export function createView(canvas, events) {
       if (h.start && dragged) events.inspect();
     } else if (!dragged && e.type === 'pointerup') {
       if (watch) {
+        if (stars.catchAt(e, time)) return;
         if (bait && h.floor) {
           motion.react('treat', h.floor.x * 100, h.floor.z * 100);
           toys.entice(h.floor, time);
+          events.carrot();
           bait = false;
           events.bait(false);
         } else if (!bait && h.id >= 0) throwBall(h.id);
@@ -741,6 +746,7 @@ export function createView(canvas, events) {
       }
     }
     toys.step(time);
+    stars.tick(time);
   }
 
   function track(i, dt) {
@@ -836,6 +842,13 @@ export function createView(canvas, events) {
     reset,
     shot,
     cameraMode,
+    hunt(find) {
+      cameraMode(0);
+      stars.start(s, time, find);
+    },
+    hint() {
+      stars.hintAt(time);
+    },
     remember,
     recall,
     overhead,

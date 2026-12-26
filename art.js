@@ -443,6 +443,7 @@ const Art = (() => {
     [96, 184, 0.48, -4],
     [218, 271, 1.1, -28],
     [124, 149, 0.42, 0],
+    [102, 122, 0.41, 0],
   ];
   function svg(q, part = 'full') {
     const id = 'art' + ++seq + '-';
@@ -452,7 +453,14 @@ const Art = (() => {
         part
       ] || [-w / 2, t, w, h].join(' ');
     let body;
-    if (part === 'avatar') body = head(q);
+    if (q.type === Space.bauble)
+      body =
+        l('M-6 15 Q-12 -1 0 2 Q12 0 6 15', '#cc831c', 4) +
+        p('M-13 12H13V31H-13Z', '#ffba27') +
+        dot(0, 68, 46, colors[q.color]) +
+        dot(-19, 44, 9, 'white', 0.52) +
+        p('M0 39L6 61L27 68L6 75L0 97L-6 75L-27 68L-6 61Z', '#fff2ab');
+    else if (part === 'avatar') body = head(q);
     else if (part === 'hat') body = q.hat === 5 ? head(q) : hat(q);
     else if (part === 'face') body = head({ ...q, hat: 5 });
     else if (part === 'scarf') body = scarf(q);

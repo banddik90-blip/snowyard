@@ -34,6 +34,7 @@ async (page) => {
   const pause = () => click('Пауза')
   try {
     await p.goto(base)
+    if (await p.locator('#arrival').isVisible()) await p.locator('#enterYard').click()
     await pause()
     await click('Снеговики')
     await shot('catalog4')
@@ -130,7 +131,7 @@ async (page) => {
     await esc()
     await click('Мои дворы')
     await p.locator('#importFile').setInputFiles('output/playwright/snowyard.json')
-    await p.locator('dialog').waitFor({ state: 'hidden' })
+    await p.locator('#modal').waitFor({ state: 'hidden' })
     check(
       (await saved()).items[9].label === 'Лёва <3' && (await saved()).items[9].extra === 3,
       'file round trip'

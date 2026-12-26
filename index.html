@@ -10,14 +10,17 @@
     />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Снежный двор" />
-    <meta property="og:description" content="Слепи снеговиков, укрась двор и поделись им с друзьями." />
-    <meta property="og:image" content="https://banddik90-blip.github.io/snowyard/assets/preview.jpg" />
+    <meta property="og:description" content="Гоша принёс письмо! Слепи снеговика, собери коллекцию игрушек и пригласи друзей в свой 3D-двор." />
+    <meta property="og:image" content="https://banddik90-blip.github.io/snowyard/assets/welcome.jpg" />
+    <meta property="og:site_name" content="Снежный двор" />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta property="og:image:width" content="1600" />
     <meta property="og:image:height" content="900" />
     <title>Снежный двор · 3D</title>
     <link rel="icon" href="assets/snow.svg" />
     <link rel="preload" crossorigin="anonymous" href="assets/evening.webp" as="image" />
     <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="welcome.css" />
     <script defer src="model.js"></script>
     <script defer src="space.js"></script>
     <script defer src="art.js"></script>
@@ -41,6 +44,7 @@
         </button>
       </h1>
       <div class="top">
+        <button class="glass" id="mailButton" data-do="letters" aria-label="Зимняя почта" title="Зимняя почта"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="15" rx="3"/><path d="m3 7 9 6 9-6"/></svg><span>Почта</span></button>
         <button class="glass" data-do="gallery" data-icon="gallery" aria-label="Мои дворы" title="Мои дворы">
           <span>Мои дворы</span>
         </button>
@@ -79,6 +83,7 @@
       <button data-do="farther" title="Отдалить" aria-label="Отдалить" data-icon="minus"></button>
     </aside>
     <div id="brushTools" class="panel edit" hidden></div>
+    <div id="hunt" hidden><span role="status"></span><button data-hint>Подсказка</button><button data-do="quitHunt" aria-label="Завершить поиск">Выйти</button></div>
     <div id="watchBar">
       <select id="cameraPath" class="glass" aria-label="Режим камеры">
         <option value="0">Свободная камера</option>
@@ -134,6 +139,21 @@
     </nav>
     <section id="palette" class="panel edit" aria-label="Палитра" hidden></section>
     <section id="editor" class="panel edit" aria-label="Настройки предмета" hidden></section>
+    <dialog id="arrival" aria-labelledby="coverTitle">
+      <div class="coverText">
+        <h1 id="coverTitle">Снежный<br><span>двор<svg viewBox="0 0 84 80" aria-hidden="true"><g fill="currentColor"><path d="M37 1Q39 35 71 38Q39 41 37 75Q34 41 3 38Q34 34 37 1"/><path d="M69 4Q70 16 81 17Q70 18 69 30Q68 19 56 17Q68 15 69 4"/></g></svg></span></h1>
+        <p>Слепи снеговика, укрась свой зимний двор и позови друзей в гости.</p>
+        <div class="coverButtons">
+          <button class="gold" id="enterYard">Открыть двор <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button class="glass" id="learnYard"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 7v3"/></svg>Как играть</button>
+        </div>
+      </div>
+      <button class="letterTease" id="coverMail"><span class="envelope" aria-hidden="true"></span><span id="mailTease"></span></button>
+      <div class="skies" aria-label="Пейзаж обложки"><button>Сумерки</button><button>Утро</button><button>Сияние</button></div>
+    </dialog>
+    <section id="lesson" hidden aria-label="Мини-обучение"></section>
+    <div id="emptyYard" class="edit" hidden><span>Кого поселим первым?</span><button data-do="firstSnow">Слепить снеговика</button><button data-do="firstGoose">Позвать Гошу</button></div>
+    <div id="giftNote" hidden><span></span><button aria-label="Закрыть пожелание">×</button></div>
     <dialog id="modal" aria-labelledby="modalName"></dialog>
     <div id="toast" role="status" aria-live="polite"></div>
     <noscript>Чтобы слепить снеговика, разреши JavaScript в браузере.</noscript>

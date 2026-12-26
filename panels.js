@@ -124,7 +124,7 @@ const Panels = (() => {
         (q.type === 0
           ? '<div class="outfit"><button data-do="copyDress" class="slim">Копировать наряд</button><button data-do="pasteDress" class="slim" ' +
             (canPaste ? '' : 'disabled') +
-            '>Примерить</button></div>'
+            '>Примерить</button></div><button data-do="randomDress" class="slim wide">Случайный наряд</button>'
           : '') +
         walk +
         row('size', 'Общий размер', q.sx, 35, 220, '%') +
@@ -136,7 +136,7 @@ const Panels = (() => {
         (!Space.onFoot(q.type)
           ? meter('lift') +
             '<p>' +
-            ([5, 9].includes(q.type)
+            ([5, 9, Space.bauble].includes(q.type)
               ? 'Над снегом появляется подвес.'
               : q.type === 3
                 ? 'Снегирь может подняться в воздух.'

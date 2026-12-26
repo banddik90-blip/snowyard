@@ -12,6 +12,7 @@ async (page) => {
   const out = {}
   try {
     await p.goto(url)
+    if (await p.locator('#arrival').isVisible()) await p.locator('#enterYard').click()
     await click('Мои дворы')
     await click('Новый двор')
     await click('Декор')
