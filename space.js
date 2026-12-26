@@ -4,7 +4,7 @@ const Space = (() => {
   // Append new types after the fixed v1 table. All IDs still occupy one byte.
   const goose = old.types.length;
   const types = [...old.types, 'Гусь'];
-  const isResident = (type) => type === goose || (type >= 0 && type < 4);
+  const isResident = (type) => type === goose || (Number.isInteger(type) && type >= 0 && type < 4);
   const onFoot = (type) => isResident(type) && type !== 3;
   const world = {
     width: [10, 28, 14],
@@ -263,14 +263,15 @@ const Space = (() => {
     const r = [0.68, 0.37, 0.38, 0.24, 0.89, 0.45, 0.17, 0.73, 0.38, 0.15, 0.89, 0.48][q.type];
     return r * Math.max(q.sx, q.sz) * 0.01;
   }
-  function conflict(q, other) {
-    if (Math.abs(q.x - other.x) > 438 || Math.abs(q.z - other.z) > 438) return false;
-    if (
-      (q.lift || other.lift) &&
-      (q.lift / 100 >= other.lift / 100 + bounds(other).h || other.lift / 100 >= q.lift / 100 + bounds(q).h)
-    )
-      return false;
-    return Math.hypot(q.x - other.x, q.z - other.z) < (radius(q) + radius(other)) * 100;
+  function bottom(s, q, x = q.x, z = q.z) {
+    return q.lift + (s ? ground(s, x / 100, z / 100) * 100 : 0);
+  }
+  function conflict(q, other, s) {
+    const distance = (radius(q) + radius(other)) * 100;
+    if ((q.x - other.x) ** 2 + (q.z - other.z) ** 2 >= distance ** 2) return false;
+    if (!q.lift && !other.lift) return true;
+    const rise = bottom(s, q) - bottom(s, other);
+    return rise < bounds(other).h * 100 && -rise < bounds(q).h * 100;
   }
   function place(s, proposal, skip = -1, near = false, step = 1) {
     function candidate(obj) {
@@ -286,7 +287,7 @@ const Space = (() => {
       return fit(s, fitted);
     }
     const q = candidate(proposal);
-    const clear = (p) => !s.items.some((o, j) => j !== skip && conflict(p, o));
+    const clear = (p) => !s.items.some((o, j) => j !== skip && conflict(p, o, s));
     if (clear(q)) return q;
     if (near) return null;
     // Outward spiral finds free ground without displacing existing pieces.
@@ -349,9 +350,17 @@ const Space = (() => {
       const p = poses[i],
         trait = traits[i % 3];
       const reach = 120 * q.walk;
-      const extent = Math.ceil(Math.hypot(sizes[q.type][0] * q.sx, sizes[q.type][2] * q.sz));
-      const lx = Math.max(0, s.width * 50 - extent),
+      const upright = bounds({ ...q, yaw: 0 });
+      const extent = Math.ceil(Math.hypot(upright.x, upright.z) * 100);
+      let lx = Math.max(0, s.width * 50 - extent),
         lz = Math.max(0, s.depth * 50 - extent);
+      // A short leash may never reach the area where a full turn is possible.
+      const narrow = Math.hypot(Math.max(0, Math.abs(q.x) - lx), Math.max(0, Math.abs(q.z) - lz)) >= reach;
+      if (narrow) {
+        const home = bounds(q);
+        lx = Math.max(0, s.width * 50 - Math.ceil(home.x * 100));
+        lz = Math.max(0, s.depth * 50 - Math.ceil(home.z * 100));
+      }
       // Restore only feasible positions, accounting for edits to size, obstacles and neighbours.
       const prev = snapshot[i];
       if (
@@ -361,7 +370,7 @@ const Space = (() => {
         Math.abs(prev.x) <= lx &&
         Math.abs(prev.z) <= lz &&
         !poses.some(
-          (o, j) => j !== i && conflict({ ...q, x: prev.x, z: prev.z }, { ...s.items[j], x: o.x, z: o.z })
+          (o, j) => j !== i && conflict({ ...q, x: prev.x, z: prev.z }, { ...s.items[j], x: o.x, z: o.z }, s)
         )
       ) {
         const { x, z, yaw, phase, walking, goal, wait } = prev;
@@ -373,10 +382,12 @@ const Space = (() => {
         i,
         trait,
         reach,
+        narrow,
         lx,
         lz,
         r: radius(q) * 100,
-        top: q.lift + bounds(q).h * 100,
+        h: upright.h * 100,
+        base: bottom(s, q),
         speed: (q.type === goose ? 54 : [45, 68, 38, 0][q.type]) * trait.pace,
         bend: rand() * Math.PI * 2,
         vx: 0,
@@ -444,7 +455,7 @@ const Space = (() => {
           const bucket = grid.get(k + 64 * j);
           if (!bucket) continue;
           for (const o of bucket) {
-            if (o === b || o.q.lift >= b.top || b.q.lift >= o.top) continue;
+            if (o === b) continue;
             const dx = o.p.x - x,
               dz = o.p.z - z,
               d2 = dx * dx + dz * dz,
@@ -463,6 +474,9 @@ const Space = (() => {
     // Evaluate a fan of short swept paths, including the neighbours' current velocities.
     // Prefer continuing a turn over switching sides at each frame.
     const offsets = [0, 25, -25, 52, -52, 85, -85, 125, -125, 180];
+    function fitsUnder(b, o, x, z) {
+      return bottom(s, b.q, x, z) + b.h <= o.base;
+    }
     function steer(b, aim, ahead) {
       const { p, q, reach, lx, lz } = b;
       let best = Infinity,
@@ -480,6 +494,11 @@ const Space = (() => {
           const rx = o.p.x - p.x,
             rz = o.p.z - p.z,
             r = b.r + o.r;
+          if (o.q.lift) {
+            if (fitsUnder(b, o, x, z)) continue;
+            // Seek the low side of the slope before trying to leave the footprint.
+            if (rx * rx + rz * rz < r * r) cost += 5;
+          }
           const vx = dx - 0.55 * o.vx,
             vz = dz - 0.55 * o.vz;
           const dot = rx * vx + rz * vz;
@@ -508,9 +527,19 @@ const Space = (() => {
         Math.abs(z) > Math.max(lz, Math.abs(p.z))
       )
         return false;
+      if (b.narrow) {
+        const size = bounds({ ...q, yaw: p.yaw });
+        if (Math.abs(x) + size.x * 100 > s.width * 50 || Math.abs(z) + size.z * 100 > s.depth * 50)
+          return false;
+      }
       for (const o of near) {
         const rx = o.p.x - p.x,
           rz = o.p.z - p.z;
+        if (o.q.lift) {
+          if (fitsUnder(b, o, x, z)) continue;
+          // Even a step away from the centre may close the vertical gap on a slope.
+          if ((rx - dx) ** 2 + (rz - dz) ** 2 < (b.r + o.r) ** 2) return false;
+        }
         const dot = rx * dx + rz * dz;
         if (dot <= 0) continue;
         const t = Math.min(1, dot / (dx * dx + dz * dz));
@@ -521,9 +550,13 @@ const Space = (() => {
       return true;
     }
 
-    function turn(p, aim, limit) {
+    function turn(b, aim, limit) {
+      const { p, q } = b;
       const delta = wrap(aim / rad - p.yaw);
-      p.yaw = wrap(p.yaw + clamp(delta, -limit, limit));
+      const yaw = wrap(p.yaw + clamp(delta, -limit, limit));
+      const size = bounds({ ...q, yaw });
+      if (Math.abs(p.x) + size.x * 100 <= s.width * 50 && Math.abs(p.z) + size.z * 100 <= s.depth * 50)
+        p.yaw = yaw;
       return Math.abs(delta);
     }
     function wander(b) {
@@ -554,7 +587,7 @@ const Space = (() => {
         const remaining = Math.hypot(treat.x - q.x, treat.z - q.z) - b.reach;
         dist = Math.min(dist, Math.hypot(dx, dz) - remaining);
         if (dist < 5) {
-          turn(p, aim, dt * 180);
+          turn(b, aim, dt * 180);
           b.check = 0;
           return;
         }
@@ -567,7 +600,7 @@ const Space = (() => {
         if (friend && b.greet > time) {
           p.mood = 'greet';
           p.express = Math.max(0, Math.sin(((b.greet - time) / 1.15) * Math.PI));
-          turn(p, facing, dt * 165);
+          turn(b, facing, dt * 165);
           b.check = 0;
           return;
         }
@@ -619,18 +652,38 @@ const Space = (() => {
         b.escape = time + clamp(0.9 + 125 / pace, 2.2, 4.5);
         b.check = 0;
       }
-      const error = turn(p, heading, dt * (scared ? 335 : 145));
-      if (error > 80) return;
-      const dx = Math.sin(p.yaw * rad),
-        dz = Math.cos(p.yaw * rad);
+      // A valid home pose may be too close to the fence for a full turn.
+      // Step inward before turning, without moving the saved home point.
+      const insetX = clamp(p.x, -b.lx, b.lx) - p.x;
+      const insetZ = clamp(p.z, -b.lz, b.lz) - p.z;
+      const inset = Math.hypot(insetX, insetZ);
+      const error = inset ? 0 : turn(b, heading, dt * (scared ? 335 : 145));
+      if (!b.narrow && error > 80) return;
+      const direction = b.narrow ? heading : p.yaw * rad;
+      const dx = inset ? insetX / inset : Math.sin(direction),
+        dz = inset ? insetZ / inset : Math.cos(direction);
+      if (inset) dist = Math.min(dist, inset);
       const x = p.x * 0.01,
         z = p.z * 0.01;
       const rise = ground(s, x + dx * 0.5, z + dz * 0.5) - ground(s, x, z);
       const factor = clamp(1 - rise * 1.8 + wind * dx, 0.57, 1.25);
-      const length = Math.min(dist, pace * factor * dt * Math.cos(error * rad));
-      if (!advance(b, dx * length, dz * length)) return;
-      b.vx = (dx * length) / dt;
-      b.vz = (dz * length) / dt;
+      const length = Math.min(dist, pace * factor * dt * (b.narrow ? 0.62 : Math.cos(error * rad)));
+      let stepX = dx * length,
+        stepZ = dz * length;
+      if (!advance(b, stepX, stepZ)) {
+        if (!inset) return;
+        // A neighbour can block the inward step. Try both directions along the fence.
+        const side = Math.sin(heading) * dz - Math.cos(heading) * dx >= 0 ? 1 : -1;
+        stepX = dz * side * length;
+        stepZ = -dx * side * length;
+        if (!advance(b, stepX, stepZ)) {
+          stepX = -stepX;
+          stepZ = -stepZ;
+          if (!advance(b, stepX, stepZ)) return;
+        }
+      }
+      b.vx = stepX / dt;
+      b.vz = stepZ / dt;
       p.phase += (length * 0.113) / Math.max(0.5, q.sz * 0.01);
       p.walking = Math.min(1, p.walking + dt * 12);
     }

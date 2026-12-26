@@ -597,7 +597,7 @@ export function createView(canvas, events) {
     (e) => {
       if (e.button !== 0 || gizmo.axis !== null || gizmo.dragging) return;
       const h = pick(e);
-      down = { ...h, x: e.clientX, y: e.clientY, alt: e.altKey };
+      down = { ...h, x: e.clientX, y: e.clientY, alt: e.altKey, pointerId: e.pointerId };
       dragged = false;
       if (!watch && (tool !== 'pick' || h.id >= 0)) {
         orbit.enabled = false;
@@ -649,6 +649,16 @@ export function createView(canvas, events) {
       );
     }
   });
+  function cancelGesture() {
+    const pointer = down?.pointerId;
+    down = null;
+    boxOrigin = null;
+    dragged = false;
+    gizmo.dragging = false;
+    gizmo.axis = null;
+    orbit.enabled = true;
+    if (pointer != null && canvas.hasPointerCapture(pointer)) canvas.releasePointerCapture(pointer);
+  }
   function release(e) {
     if (!down) return;
     const h = down;
@@ -819,6 +829,7 @@ export function createView(canvas, events) {
   }
   return {
     update,
+    cancelGesture,
     select,
     screen,
     focusOn,

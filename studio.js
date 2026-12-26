@@ -27,8 +27,14 @@ const Studio = (() => {
       )
     );
   }
+  function cleanLabel(text) {
+    return text.replace(/[\x00-\x1f]/g, ' ');
+  }
   function normalized(q) {
-    return { extra: 0, label: '', ...q };
+    // Older editors could save a pasted tab in local storage, then reject the entire yard.
+    const result = { extra: 0, label: '', ...q };
+    if (typeof result.label === 'string') result.label = cleanLabel(result.label);
+    return result;
   }
   function upgrade(input) {
     const old = S.upgrade(input);
@@ -109,6 +115,6 @@ const Studio = (() => {
   function dressedAs(person, preset) {
     return Object.entries(outfit(preset)).every(([key, v]) => person[key] === (v ?? 0));
   }
-  return { valid, upgrade, fresh, convert, pack, unpack, outfit, dressedAs };
+  return { valid, upgrade, fresh, convert, pack, unpack, outfit, dressedAs, cleanLabel };
 })();
 if (typeof module === 'object') module.exports = Studio;

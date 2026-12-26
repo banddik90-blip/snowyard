@@ -56,15 +56,39 @@ import { createView } from './view.js';
     $('#toast').classList.add('show');
     toastTimer = setTimeout(() => $('#toast').classList.remove('show'), 3100);
   }
+  let protectedEntries = {},
+    gallerySnapshot = null,
+    readOnly = false;
+  function readGallery(text) {
+    const data = JSON.parse(text);
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error('Повреждена галерея');
+    const usable = [],
+      retained = [];
+    for (const [k, source] of Object.entries(data)) {
+      let value;
+      try {
+        value = Studio.upgrade(source);
+      } catch {
+        // One unreadable entry must not hide the rest of the gallery.
+        value = null;
+      }
+      if (/^[a-z0-9-]{6,64}$/.test(k) && value) usable.push([k, value]);
+      else retained.push([k, source]);
+    }
+    protectedEntries = Object.fromEntries(retained);
+    saved = Object.fromEntries(usable);
+  }
   function load() {
     try {
-      const migrate = !localStorage.getItem(savedKey);
-      const entries = Object.entries(
-        JSON.parse(localStorage.getItem(migrate ? 'snowyard:gallery:1' : savedKey) || '{}')
-      ).map(([id, v]) => [id, Studio.upgrade(v)]);
-      saved = Object.fromEntries(entries.filter(([k, v]) => /^[a-z0-9-]{6,64}$/.test(k) && Studio.valid(v)));
-      active = localStorage.getItem(migrate ? 'snowyard:last:1' : currentKey);
+      const raw = localStorage.getItem(savedKey);
+      readGallery(raw ?? localStorage.getItem('snowyard:gallery:1') ?? '{}');
+      gallerySnapshot = raw;
+      active = localStorage.getItem(raw === null ? 'snowyard:last:1' : currentKey);
+      disk = true;
+      readOnly = false;
     } catch {
+      // Keep the original value untouched, even when the editor creates its initial scene.
+      readOnly = true;
       disk = false;
     }
     if (!Object.hasOwn(saved, active)) active = Object.keys(saved)[0];
@@ -80,16 +104,9 @@ import { createView } from './view.js';
   function save() {
     if (shared) return;
     saved[active] = copy(scene);
-    try {
-      localStorage.setItem(savedKey, JSON.stringify(saved));
-      localStorage.setItem(currentKey, active);
-      disk = true;
-      clearTimeout(previewTimer);
-      previewTimer = setTimeout(preview, 950);
-    } catch {
-      disk = false;
-      toast('Браузер не сохранил двор. Скопируй ссылку через «Поделиться».');
-    }
+    if (!persistGallery()) return;
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(preview, 950);
   }
   function sync() {
     $('[data-do=undo]').disabled = !past.length;
@@ -116,16 +133,21 @@ import { createView } from './view.js';
   function cleanURL() {
     if (location.search || location.hash) history.replaceState(null, '', location.pathname);
   }
-  function openScene(next, external = false) {
-    shared = external;
-    grid(false);
+  function replaceScene(next) {
+    view.cancelGesture();
+    draft = null;
+    closeTools();
     scene = Space.arrange(copy(next));
     past = [];
     future = [];
-    closeTools();
     render(true);
     sync();
-    if (!external) save();
+  }
+  function openScene(next, external = false, persist = true) {
+    shared = external;
+    grid(false);
+    replaceScene(next);
+    if (!external && persist) save();
     watch(external);
   }
   function start() {
@@ -135,14 +157,17 @@ import { createView } from './view.js';
       active = id();
       saved[active] = Studio.fresh();
     }
-    openScene(incoming || saved[active], !!incoming);
+    // Opening a partly readable gallery must not rewrite the source on startup.
+    openScene(incoming || saved[active], !!incoming, !Object.keys(protectedEntries).length);
     if (location.hash && !incoming) toast('Ссылка повреждена. Открыт твой двор.');
     wallLocked = wall;
     if (wall) {
       watch(true);
       document.body.classList.add('asleep');
     }
-    if (!disk) toast('Хранилище недоступно. Сохрани двор по ссылке.');
+    if (!disk) toast('Галерея недоступна. Сохрани двор через «Поделиться».');
+    else if (Object.keys(protectedEntries).length)
+      toast('Часть дворов не открылась. Исходные данные сохранены.');
   }
   function titleFor(name) {
     const names = Object.values(saved).map((q) => q.name);
@@ -290,16 +315,26 @@ import { createView } from './view.js';
       if (out) out.textContent = el.value + out.dataset.unit;
     }
   }
-  function modify(i, values, final = true) {
+  function modify(i, values, final = true, keepShape = linked) {
     const orig = scene.items[i];
     if (!orig) return;
     begin();
     snap(values);
-    const k = Object.keys(values)[0];
-    if (k === 'size' || (linked && ['sx', 'sy', 'sz'].includes(k))) {
-      const base = draft.items[i],
-        r = values[k] / base[k === 'size' ? 'sx' : k];
-      values = { sx: base.sx * r, sy: base.sy * r, sz: base.sz * r };
+    const axes = ['sx', 'sy', 'sz'];
+    if ('size' in values || (keepShape && axes.some((k) => k in values))) {
+      const base = draft.items[i];
+      // A 3D handle sends all three values, including the two unchanged axes.
+      const factors = axes.map((k) => (values[k] ?? base[k]) / base[k]);
+      const requested =
+        'size' in values
+          ? values.size / base.sx
+          : factors.reduce((a, b) => (Math.abs(b - 1) > Math.abs(a - 1) ? b : a));
+      const ratio = Yard.clamp(
+        requested,
+        Math.max(...axes.map((k) => Space.properties[k][0] / base[k])),
+        Math.min(...axes.map((k) => Space.properties[k][1] / base[k]))
+      );
+      values = { sx: base.sx * ratio, sy: base.sy * ratio, sz: base.sz * ratio };
     }
     const proposal = { ...orig, ...values };
     if (snapping && ('x' in values || 'z' in values)) {
@@ -429,7 +464,7 @@ import { createView } from './view.js';
     if (['width', 'depth', 'height', 'landX', 'landZ', 'relief'].includes(key)) {
       scene.items = copy(draft.items);
       Space.arrange(scene);
-      if (scene.items.some((q, i) => scene.items.slice(i + 1).some((o) => Space.conflict(q, o)))) {
+      if (scene.items.some((q, i) => scene.items.slice(i + 1).some((o) => Space.conflict(q, o, scene)))) {
         scene = copy(draft);
         toast('Слишком тесно. Сначала убери часть предметов.');
         editor.querySelector('[data-env="' + key + '"]').value = scene[key];
@@ -447,7 +482,7 @@ import { createView } from './view.js';
       [24, 18],
     ][i];
     Space.arrange(scene);
-    if (scene.items.some((q, j) => scene.items.slice(j + 1).some((o) => Space.conflict(q, o)))) {
+    if (scene.items.some((q, j) => scene.items.slice(j + 1).some((o) => Space.conflict(q, o, scene)))) {
       scene = before;
       toast('Выбери двор побольше');
       return;
@@ -487,7 +522,9 @@ import { createView } from './view.js';
     }
     if (el.id === 'residentName' && selection >= 0) {
       begin();
-      scene.items[selection].label = el.value;
+      const label = Studio.cleanLabel(el.value);
+      if (el.value !== label) el.value = label;
+      scene.items[selection].label = label;
     }
     if (el.id === 'startSize') startSize = +el.value;
     if (el.id === 'search' || el.id === 'group') catalogFilters();
@@ -721,7 +758,7 @@ import { createView } from './view.js';
   function edit() {
     if (shared) {
       newScene(scene);
-      if (!shared) toast('Копия сохранена в «Моих дворах»');
+      if (!shared && disk) toast('Копия сохранена в «Моих дворах»');
     } else {
       cleanURL();
       watch(false);
@@ -773,22 +810,39 @@ import { createView } from './view.js';
         return;
       }
       saved[k].name = name;
-      if (k === active && !shared) {
-        scene.name = name;
-        $('#yardName').textContent = name;
-        for (const v of [...past, ...future]) v.name = name;
-      }
+      if (k === active && !shared) applyName(name);
       persistGallery();
       gallery();
     };
   }
+  function applyName(name) {
+    scene.name = name;
+    $('#yardName').textContent = name === 'Мой дворик' ? 'Снежный двор' : name;
+    if (draft) draft.name = name;
+    for (const v of [...past, ...future]) v.name = name;
+  }
   function persistGallery() {
-    try {
-      localStorage.setItem(savedKey, JSON.stringify(saved));
-      localStorage.setItem(currentKey, active);
-    } catch {
-      disk = false;
+    if (!readOnly) {
+      try {
+        // A failed save or a delayed storage event can leave this tab behind.
+        if (localStorage.getItem(savedKey) !== gallerySnapshot) {
+          disk = false;
+          readOnly = true;
+          toast('Галерея изменилась в другой вкладке. Сохрани этот двор через «Поделиться».');
+          return false;
+        }
+        const text = JSON.stringify({ ...protectedEntries, ...saved });
+        localStorage.setItem(savedKey, text);
+        gallerySnapshot = text;
+        localStorage.setItem(currentKey, active);
+        disk = true;
+        return true;
+      } catch {
+        disk = false;
+      }
     }
+    toast('Браузер не сохранил двор. Скопируй ссылку через «Поделиться».');
+    return false;
   }
   function erase(k) {
     popup(
@@ -801,7 +855,7 @@ import { createView } from './view.js';
     $('#confirm').onclick = () => {
       delete saved[k];
       try {
-        localStorage.removeItem(previewKey + k);
+        if (!readOnly) localStorage.removeItem(previewKey + k);
       } catch {}
       if (k === active) {
         active = Object.keys(saved)[0];
@@ -989,7 +1043,7 @@ import { createView } from './view.js';
     look: () => view.focusOn(selection),
     ground: () => modify(selection, { lift: 0 }),
     upright: () => modify(selection, { pitch: 0, roll: 0, yaw: 0 }),
-    original: () => modify(selection, { sx: 100, sy: 100, sz: 100 }),
+    original: () => modify(selection, { sx: 100, sy: 100, sz: 100 }, true, false),
     photo: () => photo(),
     jpeg: () => photo('jpg'),
     defaults: () => {
@@ -1147,26 +1201,39 @@ import { createView } from './view.js';
   document.addEventListener('fullscreenchange', updateFull);
   window.addEventListener('hashchange', () => {
     modal.close();
-    load();
+    if (disk) load();
     start();
   });
   window.addEventListener('storage', (e) => {
-    if (e.key === savedKey && e.newValue) {
-      try {
-        const changes = JSON.parse(e.newValue);
-        if (Object.values(changes).every(Studio.valid)) {
-          saved = changes;
-          if (!shared && saved[active] && JSON.stringify(saved[active]) !== JSON.stringify(scene)) {
-            closeTools();
-            scene = copy(saved[active]);
-            past = [];
-            future = [];
-            sync();
-            render();
-          }
-        }
-      } catch {}
+    if (e.key !== savedKey || !disk) return;
+    const previous = saved[active];
+    try {
+      // Later writes can arrive while a background tab is rendering. Use the latest snapshot.
+      const raw = localStorage.getItem(savedKey);
+      readGallery(raw ?? '{}');
+      gallerySnapshot = raw;
+    } catch {
+      disk = false;
+      readOnly = true;
+      toast('Не удалось прочитать галерею. Сохрани двор через «Поделиться».');
+      return;
     }
+    const removed = !Object.hasOwn(saved, active);
+    if (removed) active = Object.keys(saved)[0];
+    if (!active) {
+      active = id();
+      saved[active] = Studio.fresh(true);
+    }
+    if (!shared) {
+      const updated = saved[active];
+      // Compare saved versions, since scene may contain an uncommitted gesture or name.
+      if (removed || JSON.stringify({ ...previous, name: updated.name }) !== JSON.stringify(updated)) {
+        replaceScene(updated);
+        if (watching) watch(true);
+        if (removed) toast('Двор удалён в другой вкладке. Открыта другая работа.');
+      } else if (previous.name !== updated.name) applyName(updated.name);
+    }
+    if (modal.open && modal.querySelector('.saves, #eraseName, form')) gallery();
   });
   canvasEvents();
   function canvasEvents() {
