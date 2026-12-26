@@ -15,7 +15,7 @@
 | [07 · Аудит 1 · обычный двор](../.scratch/goose-audit/issues/07-pass1.md) | 03, 04, 05, 06 | Проверено |
 | [08 · Аудит 2 · крайние случаи](../.scratch/goose-audit/issues/08-pass2.md) | 07 | Проверено |
 | [09 · Аудит 3 · выпуск](../.scratch/goose-audit/issues/09-pass3.md) | 08 | Проверено |
-| [10 · Публичная версия](../.scratch/goose-audit/issues/10-pages.md) | 09 | В работе |
+| [10 · Публичная версия](../.scratch/goose-audit/issues/10-pages.md) | 09 | Проверено |
 
 ## Сравнение в Chrome
 
