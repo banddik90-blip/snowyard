@@ -4,6 +4,7 @@ const Space = (() => {
   // Append new types after the fixed v1 table. All IDs still occupy one byte.
   const goose = old.types.length;
   const bauble = goose + 1;
+  const flightRange = 3;
   const types = [...old.types, 'Гусь', 'Ёлочный шар'];
   const isResident = (type) => type === goose || (Number.isInteger(type) && type >= 0 && type < 4);
   const onFoot = (type) => isResident(type) && type !== 3;
@@ -91,7 +92,7 @@ const Space = (() => {
       sz: size,
       x: Math.round((q.x - 500) * 1.31),
       z: Math.round((q.y - 540) * 0.81),
-      walk: type === goose ? 2 : type === 0 ? 1 : 0,
+      walk: type === 3 ? flightRange : type === goose ? 2 : type === 0 ? 1 : 0,
     };
   }
   function upgrade(s) {
@@ -103,7 +104,7 @@ const Space = (() => {
       ...defaults(world),
       bg: s.bg,
       weather: s.weather,
-      items: s.items.map(convert),
+      items: s.items.map((q) => (q.type === 3 ? { ...convert(q), walk: 0 } : convert(q))),
     };
   }
   function fresh(empty = false) {
@@ -176,6 +177,7 @@ const Space = (() => {
     types,
     goose,
     bauble,
+    flightRange,
     isResident,
     onFoot,
     count,
@@ -240,7 +242,7 @@ const Space = (() => {
       q.pitch = clamp(q.pitch, -15, 15);
       q.roll = clamp(q.roll, -15, 15);
     } else {
-      q.walk = 0;
+      if (!isResident(q.type)) q.walk = 0;
       if ([4, 6, 7, 8, 10].includes(q.type)) q.lift = Math.min(q.lift, 120);
     }
     const limit = s.height - 1.42;
@@ -340,6 +342,7 @@ const Space = (() => {
     const poses = s.items.map((q, i) => ({
       x: q.x,
       z: q.z,
+      lift: q.lift,
       yaw: q.yaw,
       phase: 0,
       walking: 0,
@@ -365,19 +368,29 @@ const Space = (() => {
         lz = Math.max(0, s.depth * 50 - Math.ceil(home.z * 100));
       }
       // Restore only feasible positions, accounting for edits to size, obstacles and neighbours.
-      const prev = snapshot[i];
+      const prev = snapshot[i], flight = prev?.flight;
+      const routeFits = !flight || (
+        flight.home === q.lift && flight.lx <= lx && flight.lz <= lz &&
+        prev.lift + ground(s, prev.x / 100, prev.z / 100) * 100 + upright.h * 100 <= s.height * 100
+      );
       if (
         prev &&
         q.walk &&
+        routeFits &&
         Math.hypot(prev.x - q.x, prev.z - q.z) <= reach &&
         Math.abs(prev.x) <= lx &&
         Math.abs(prev.z) <= lz &&
         !poses.some(
-          (o, j) => j !== i && conflict({ ...q, x: prev.x, z: prev.z }, { ...s.items[j], x: o.x, z: o.z }, s)
+          (o, j) => j !== i && conflict(
+            { ...q, x: prev.x, z: prev.z, lift: flight ? prev.lift : q.lift },
+            { ...s.items[j], x: o.x, z: o.z, lift: o.lift },
+            s
+          )
         )
       ) {
         const { x, z, yaw, phase, walking, goal, wait } = prev;
         Object.assign(p, { x, z, yaw, phase, walking, goal, wait });
+        if (flight) Object.assign(p, { lift: prev.lift, flight: { ...flight } });
       }
       return {
         p,
@@ -390,7 +403,7 @@ const Space = (() => {
         lz,
         r: radius(q) * 100,
         h: upright.h * 100,
-        base: bottom(s, q),
+        base: ground(s, p.x / 100, p.z / 100) * 100 + p.lift,
         speed: (q.type === goose ? 54 : [45, 68, 38, 0][q.type]) * trait.pace,
         bend: rand() * Math.PI * 2,
         vx: 0,
@@ -406,7 +419,7 @@ const Space = (() => {
       };
     });
     const residents = bodies.filter((b) => isResident(b.q.type));
-    const movers = residents.filter((b) => b.reach && b.speed);
+    const moving = residents.some((b) => b.reach);
     function react(kind, x, z) {
       if (kind === 'clear') {
         treat = null;
@@ -497,7 +510,7 @@ const Space = (() => {
           const rx = o.p.x - p.x,
             rz = o.p.z - p.z,
             r = b.r + o.r;
-          if (o.q.lift) {
+          if (o.p.lift) {
             if (fitsUnder(b, o, x, z)) continue;
             // Seek the low side of the slope before trying to leave the footprint.
             if (rx * rx + rz * rz < r * r) cost += 5;
@@ -538,7 +551,7 @@ const Space = (() => {
       for (const o of near) {
         const rx = o.p.x - p.x,
           rz = o.p.z - p.z;
-        if (o.q.lift) {
+        if (o.p.lift) {
           if (fitsUnder(b, o, x, z)) continue;
           // Even a step away from the centre may close the vertical gap on a slope.
           if ((rx - dx) ** 2 + (rz - dz) ** 2 < (b.r + o.r) ** 2) return false;
@@ -690,6 +703,84 @@ const Space = (() => {
       p.phase += (length * 0.113) / Math.max(0.5, q.sz * 0.01);
       p.walking = Math.min(1, p.walking + dt * 12);
     }
+    // Both control points lie inside the home radius. A weighted average traces a
+    // loop back to the perch, slowing horizontally for takeoff and landing.
+    function launch(b) {
+      const { p, q, lx, lz, reach } = b;
+      let aim;
+      if (p.mood === 'scare') aim = b.flee;
+      else if (p.mood === 'treat') aim = Math.atan2(treat.x - q.x, treat.z - q.z);
+      else if (Math.abs(q.x) + reach > lx || Math.abs(q.z) + reach > lz)
+        aim = Math.atan2(-q.x, -q.z) + (rand() - 0.5) * 0.65;
+      else aim = p.yaw * rad + (rand() - 0.5) * 2;
+      const side = rand() < 0.5 ? -0.65 : 0.65;
+      function control(angle) {
+        const x = clamp(q.x + reach * Math.sin(angle), -lx, lx) - q.x;
+        const z = clamp(q.z + reach * Math.cos(angle), -lz, lz) - q.z;
+        const scale = reach / Math.max(reach, Math.hypot(x, z));
+        return { x: x * scale, z: z * scale };
+      }
+      return {
+        home: q.lift,
+        lx, lz,
+        a: control(aim - side),
+        b: control(aim + side),
+        rise: 135 + 0.29 * reach + rand() * 45,
+        duration: (2.1 + reach / 115) / b.trait.pace,
+        t: 0, direction: 1, bank: 0, climb: 0, spread: 0, blocked: 0,
+      };
+    }
+
+    function fly(b, dt) {
+      const { p, q } = b;
+      if (!p.flight) {
+        if (p.wait > 0) {
+          p.wait -= dt;
+          return;
+        }
+        p.flight = launch(b);
+      }
+      const f = p.flight;
+      const t = clamp(f.t + f.direction * dt * s.speed / (100 * f.duration), 0, 1);
+      const u = t * t * (3 - 2 * t), arc = 4 * u * (1 - u);
+      const x = q.x + arc * ((1 - u) * f.a.x + u * f.b.x);
+      const z = q.z + arc * ((1 - u) * f.a.z + u * f.b.z);
+      const dx = x - p.x, dz = z - p.z, yaw = p.yaw;
+      // Outside the full-turn area only the saved orientation is guaranteed to fit.
+      // Finish turning before crossing the boundary on the way back.
+      const edge = b.narrow || Math.max(Math.abs(x), Math.abs(p.x)) > b.lx ||
+        Math.max(Math.abs(z), Math.abs(p.z)) > b.lz;
+      const error = turn(b, edge ? q.yaw * rad : Math.atan2(dx, dz), dt * 290);
+      if (edge ? error > dt * 290 : error > 70) return;
+      const floor = ground(s, x / 100, z / 100) * 100;
+      const wave = 4 * t * (1 - t);
+      const lift = Math.min(q.lift + f.rise * wave * wave * (3 - 2 * wave), s.height * 100 - b.h - floor);
+      const base = floor + lift;
+      neighbours(b);
+      for (const o of near) {
+        if ((o.p.x - x) ** 2 + (o.p.z - z) ** 2 >= (b.r + o.r) ** 2) continue;
+        const low = o.q.type === 3 ? o.base : bottom(s, o.q, o.p.x, o.p.z);
+        if (Math.min(base, b.base) >= low + o.h || Math.max(base, b.base) + b.h <= low) continue;
+        // Hover for a passing neighbour. Retrace the clear path if it stays blocked.
+        if ((f.blocked += dt) > 0.45) {
+          f.direction *= -1;
+          f.blocked = 0;
+        }
+        return;
+      }
+      f.blocked = 0;
+      f.t = t;
+      f.spread = Math.min(1, wave * 3);
+      f.climb = clamp((base - b.base) / (dt * 230), -1, 1);
+      f.bank += (clamp(wrap(p.yaw - yaw) / (dt * 180), -1, 1) - f.bank) * dt * 6;
+      Object.assign(p, { x, z, lift });
+      b.base = base;
+      if (t === 1 || t === 0) {
+        p.flight = null;
+        p.wait = 0.85 + rand() * b.trait.rest;
+      }
+    }
+
     function tick(dt, selected = -1) {
       if (!Number.isFinite(dt) || dt <= 0) return;
       for (let left = dt; left > 1e-9; left -= 0.06) {
@@ -697,7 +788,7 @@ const Space = (() => {
         time += step;
         if (treat && time + 1e-9 >= treat.end) treat = null;
         const wind = (s.wind + 0.29 * s.gust * Math.cos(time * 1.72)) * 0.0014;
-        if (movers.length) index();
+        if (moving) index();
         for (const b of residents) {
           const { p, q } = b;
           if (selected === b.i) {
@@ -719,7 +810,8 @@ const Space = (() => {
             p.mood = 'idle';
             p.express = 0;
           }
-          if (b.reach && b.speed) move(b, step, wind);
+          if (b.reach && q.type === 3) fly(b, step);
+          else if (b.reach && b.speed) move(b, step, wind);
         }
       }
     }

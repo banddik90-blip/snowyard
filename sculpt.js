@@ -953,14 +953,24 @@ function critterMotion(p, q) {
         arms[i].rotation.x = -0.39 * hop - interest * 0.74;
       }
     } else if (bird) {
+      const flight = pose?.flight;
+      const air = flight?.spread || 0;
       const flurry = Math.max(0, Math.sin(t * 1.13)) ** 9;
-      const flap = Math.max(flurry, motion, greet, scare);
-      const lift = (0.5 + Math.sin(t * 24) * 0.5) * flap;
-      body.position.y = 0.008 * pulse + 0.029 * lift;
-      body.rotation.x = 0.041 * pulse + interest * 0.22;
+      // Short glides between beats. Tuck both feet and lean into the turn.
+      const glide = air * Math.max(0, Math.sin(t * 3.8)) ** 4;
+      const beat = Math.sin(t * 24) * (1 - 0.92 * glide);
+      const lift = (0.5 + 0.5 * beat) * Math.max(flurry, motion, greet, scare, air);
+      const bank = -air * (flight?.bank || 0) * (q.flip ? -1 : 1);
+      body.position.y = 0.008 * pulse + 0.029 * lift + 0.03 * air;
+      body.rotation.x = 0.041 * pulse + interest * 0.22 * (1 - air) - 0.28 * air * (flight?.climb || 0);
+      body.rotation.z = 0.36 * bank;
+      head.rotation.z -= 0.24 * bank;
       for (let i = 0; i < 2; i++) {
-        arms[i].rotation.z = (i ? 1 : -1) * (0.046 + 1.77 * lift);
+        arms[i].rotation.z = (i ? 1 : -1) * (0.046 + 0.68 * air + 1.77 * lift);
         arms[i].rotation.x = -0.33 * lift;
+        arms[i].scale.y = 1 + 0.48 * air;
+        feet[i].position.set(0, 0.155 * air, -0.16 * air);
+        feet[i].rotation.x = 0.75 * air;
       }
     } else {
       body.position.y = 0.024 * bounce + 0.005 * pulse + 0.028 * scare;

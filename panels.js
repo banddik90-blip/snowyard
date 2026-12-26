@@ -112,8 +112,12 @@ const Panels = (() => {
         key.startsWith('s') ? '%' : key === 'lift' || key.length === 1 ? ' см' : '°'
       );
     };
-    const walk = Space.onFoot(q.type)
-      ? `<label class="setting">Прогулка<select aria-label="Прогулка" data-value="walk">${['Стоит на месте', 'Рядом · 1,2 м', 'Недалеко · 2,4 м', 'Вокруг · 3,6 м', 'Далеко · 4,8 м'].map((n, i) => `<option value="${i}" ${i === q.walk ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`
+    const bird = q.type === 3;
+    const activity = bird ? 'Полёт' : 'Прогулка';
+    const ranges = [bird ? 'На месте' : 'Стоит на месте', 'Рядом · 1,2 м', 'Недалеко · 2,4 м', 'Вокруг · 3,6 м', 'Далеко · 4,8 м'];
+    const walk = Space.isResident(q.type)
+      ? `<label class="setting">${activity}<select aria-label="${activity}" data-value="walk">${ranges.map((n, i) => `<option value="${i}" ${i === q.walk ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` +
+        (bird ? '<button class="slim wide" data-do="fly">Взлететь</button>' : '')
       : '';
     let body;
     if (mode === 'direct')
@@ -142,7 +146,7 @@ const Panels = (() => {
             ([5, 9, Space.bauble].includes(q.type)
               ? 'Над снегом появляется подвес.'
               : q.type === 3
-                ? 'Снегирь может подняться в воздух.'
+                ? 'Сюда снегирь вернётся после полёта.'
                 : 'Снизу вырастает снежная опора до 120 см.') +
             '</p><button class="slim" data-do="ground">На поверхность</button>'
           : '<p>Снеговики и зверята опираются на снег. Высота следует рельефу.</p>') +

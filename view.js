@@ -458,7 +458,7 @@ export function createView(canvas, events) {
         x = p.x * 0.01,
         z = p.z * 0.01;
       const floor = Space.ground(s, x, z),
-        bottom = floor + q.lift * 0.01;
+        bottom = floor + p.lift * 0.01;
       a.base.position.set(x, bottom - a.lowest - 0.006, z);
       a.base.rotation.y = p.yaw * rad;
       const gaze = attention(i, p);
@@ -473,7 +473,7 @@ export function createView(canvas, events) {
       );
       const r = Space.radius(q);
       a.shadow.scale.set(r * 3.25, 1, r * 2.15);
-      a.shadow.material.opacity = 0.54 / (1 + q.lift * 0.026);
+      a.shadow.material.opacity = 0.54 / (1 + p.lift * 0.026);
       settle(a.shadow, s, x, z, floor, 0.009);
       if (a.halo) {
         a.halo.material.opacity = s.glow * 0.01;
@@ -517,6 +517,8 @@ export function createView(canvas, events) {
     gizmo.attach(proxy);
   }
   function select(i, action = 'direct') {
+    if (i !== index && s?.items[index]?.type === 3 && motion.poses[index])
+      motion.poses[index].wait = 0;
     index = i;
     mode = action;
     outline.visible = i >= 0;
@@ -928,8 +930,9 @@ export function createView(canvas, events) {
     const turn = Math.atan2(Math.sin(diff), Math.cos(diff));
     const ease = 1 - Math.exp(-dt * 3);
     const theta = angle + clamp(turn * ease, -1.7 * dt, 1.7 * dt);
-    const height = Space.bounds(s.items[i]).h;
-    const close = Math.max(2.61, height * 2.31);
+    const q = s.items[i], height = Space.bounds(q).h;
+    const bird = q.type === 3 && q.walk;
+    const close = Math.max(2.61, height * 2.31, bird ? 2.65 * (q.sx / 100) / Math.min(cam.aspect, 1) : 0);
     let range = T.MathUtils.lerp(offset.length(), close, ease);
     if (passage) {
       // Ease out before traversing a long gap, so at least one subject remains in frame.
@@ -945,7 +948,7 @@ export function createView(canvas, events) {
       orbit.maxDistance = Math.max(orbit.maxDistance, range);
       orbit.target.lerpVectors(passage.from, dest, pan);
       if (k === 1) passage = null;
-    } else orbit.target.lerp(dest, ease);
+    } else orbit.target.lerp(dest, bird ? 1 - Math.exp(-dt * 10) : ease);
     const y = T.MathUtils.lerp(offset.normalize().y, dir.y, ease);
     const plane = Math.sqrt(Math.max(0, 1 - y * y));
     cam.position

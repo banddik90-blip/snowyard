@@ -938,7 +938,7 @@ import { invitePanel, readNote } from './invites.js';
       UI.touch() ? 6500 : 3000
     );
   }
-  function watch(on) {
+  function watch(on, hero = -1) {
     if (on) welcome.stop();
     closeTools();
     watching = on;
@@ -946,7 +946,7 @@ import { invitePanel, readNote } from './invites.js';
     view.watch(on);
     if (on) {
       residentList();
-      const id = scene.items.findIndex((q) => q.follow);
+      const id = hero >= 0 ? hero : scene.items.findIndex((q) => q.follow);
       if (id >= 0) {
         $('#hero').value = id;
         view.cameraMode(3, id);
@@ -1142,6 +1142,13 @@ import { invitePanel, readNote } from './invites.js';
     firstSnow: () => add(UI.options[0][0], false, 1),
     firstGoose: () => add(UI.options[1][3], false, 1),
     snow: () => showTab(0),
+    friends: () => showTab(1),
+    fly: () => {
+      if (scene.items[selection]?.type !== 3) return;
+      if (!scene.items[selection].walk) modify(selection, { walk: Space.flightRange });
+      watch(true, selection);
+      if (paused) pause();
+    },
     groundSettings: () => config(1),
     lights: () => config(2),
     air: () => config(3),
