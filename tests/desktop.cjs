@@ -36,6 +36,9 @@ async (page) => {
     await p.goto(base)
     if (await p.locator('#arrival').isVisible()) await p.locator('#enterYard').click()
     await pause()
+    // Exercise outfit transfer and camera switching on the multi-resident preset.
+    await click('Настройки двора')
+    await click('Полянка')
     await click('Снеговики')
     await shot('catalog4')
     check((await p.locator('[data-pick]').count()) === 30, '30 looks')

@@ -168,7 +168,8 @@ export function createView(canvas, events) {
       return def;
     }
   }
-  let general = false;
+  let general = false,
+    starterView = false;
   const panel = document.querySelector('#editor');
   function frameEditor() {
     const compact = document.documentElement.classList.contains('compact');
@@ -199,7 +200,7 @@ export function createView(canvas, events) {
         if (o.material) o.material.needsUpdate = true;
       });
     }
-    if (general) reset();
+    if (general) reset(starterView);
     frameEditor();
   }
   resize();
@@ -338,12 +339,15 @@ export function createView(canvas, events) {
     mouse = { x: ev.clientX, y: ev.clientY };
   });
 
-  function reset() {
+  function reset(starter = false) {
     general = true;
-    const dist = Math.max(s.depth * 0.35 + 8.8, (s.width * 0.91 * 1.72) / Math.min(2.1, cam.aspect));
+    starterView = starter;
+    // Leave room on either side for the snowman to walk between the touch controls.
+    const overview = Math.max(s.depth * 0.35 + 8.8, (s.width * 0.91 * 1.72) / Math.min(2.1, cam.aspect));
+    const dist = starter && mobile && cam.aspect < 1 ? Math.max(17, 9.2 / cam.aspect) : overview;
     orbit.target.set(0, 1.3, 0);
     cam.position.set(0, 1.3 + dist * 0.105, dist);
-    orbit.maxDistance = Math.max(24, dist * 1.76);
+    orbit.maxDistance = Math.max(24, overview * 1.76);
     orbit.minDistance = 1.01;
     orbit.update();
     focus = -1;

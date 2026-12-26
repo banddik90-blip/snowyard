@@ -34,6 +34,7 @@
   try {
     await p.goto(page.url().split(/[?#]/)[0])
     await tap('#learnYard')
+    await remember(2)
     await send('Start', [134, 300])
     await send('Move', [195, 324])
     await p.waitForTimeout(140)
@@ -56,8 +57,9 @@
     await p.waitForTimeout(140)
     await send('End')
     await remember(1)
-    const [before, after] = (await link()).shots
+    const [before, after, starter] = (await link()).shots
     const radius = (v) => Math.hypot(v[0] - v[3], v[1] - v[4], v[2] - v[5])
+    check(radius(starter) < radius(before) * 0.7, 'Снеговик крупнее при первом входе, чем на общем плане')
     check(radius(after) < radius(before) * 0.85 && Math.abs(after[3] - before[3]) > 0.05, 'Масштаб и сдвиг')
     await tap('#cameraRail [data-do=front]')
     await tap('[data-tab="2"]')

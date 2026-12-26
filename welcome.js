@@ -145,10 +145,7 @@ export function createWelcome({ view, restore, openMail, run, popup, helpText, p
     restore();
   }
   $('#enterYard').onclick = leave;
-  $('#learnYard').onclick = () => {
-    leave();
-    startLesson();
-  };
+  $('#learnYard').onclick = startLesson;
   $('#coverMail').onclick = () => {
     leave();
     openMail();
@@ -179,8 +176,12 @@ export function createWelcome({ view, restore, openMail, run, popup, helpText, p
     lesson.querySelector('[data-next]').onclick = () => show(i + 1);
   }
   function startLesson() {
-    modal.close();
-    prepare();
+    // The cover has already closed the tools. Keep the starter camera restored on exit.
+    if (cover.open) leave();
+    else {
+      modal.close();
+      prepare();
+    }
     show(0);
   }
   function event(kind) {

@@ -36,7 +36,7 @@ async (page) => {
     await click(p, 'Друзья')
     await click(p, 'Гусь')
     await click(p, 'Готово')
-    check('Здоровая запись доступна', (await read(p))[key]?.items?.length === 9)
+    check('Здоровая запись доступна', (await read(p))[key]?.items?.length === saved[key].items.length + 1)
     check('Соседняя запись сохранена', (await read(p))['second-yard']?.version === 2)
     await p.addInitScript(() =>
       Object.defineProperty(window, 'localStorage', {
@@ -95,6 +95,7 @@ async (page) => {
   }
   async function pastedName(ctx) {
     const p = await tab(ctx)
+    const startCount = Number(await p.locator('#total').textContent())
     await click(p, 'Друзья')
     await click(p, 'Гусь')
     const name = p.getByLabel('Имя жителя')
@@ -111,7 +112,7 @@ async (page) => {
     result.name = saved.items.at(-1)?.label
     check(
       'Имя из буфера обмена',
-      result.share && result.remaining === '9' && result.name === 'Гоша с подарком',
+      result.share && Number(result.remaining) === startCount + 1 && result.name === 'Гоша с подарком',
     )
     const original = { ...saved, name: 'Работа из старой версии' }
     original.items.at(-1).label = 'Белый\tгусь'
@@ -131,6 +132,7 @@ async (page) => {
   async function transientFailure(ctx) {
     const p = await tab(ctx),
       key = await current(p)
+    const startCount = (await read(p))[key].items.length
     const b = await tab(ctx)
     await b.evaluate(() => {
       const set = Storage.prototype.setItem
@@ -145,7 +147,7 @@ async (page) => {
     await click(b, 'Друзья')
     await click(b, 'Гусь')
     await click(b, 'Готово')
-    check('Сбой записи', (await read(p))[key].items.length === 8)
+    check('Сбой записи', (await read(p))[key].items.length === startCount)
     await click(p, 'Мои дворы')
     await p.locator('#modal [data-do=erase]').click()
     await p.locator('#confirm').click()
@@ -158,7 +160,7 @@ async (page) => {
       'Возможность спасти свою работу',
       await b
         .locator('dialog input[readonly]')
-        .evaluate((el) => Studio.unpack(new URL(el.value).hash).items.length === 10),
+        .evaluate((el, n) => Studio.unpack(new URL(el.value).hash).items.length === n + 2, startCount),
     )
   }
   async function editsAcrossTabs(ctx) {

@@ -223,14 +223,22 @@ import { invitePanel, readNote } from './invites.js';
     if (!external && persist) save();
     watch(external);
   }
+  let starterBehindCover = false;
+  function starterYard() {
+    const yard = Studio.fresh();
+    const hero = yard.items.find((q) => q.type === 0 && q.color === 0);
+    yard.items = yard.items.filter((q) => q === hero || !Space.isResident(q.type));
+    return yard;
+  }
   function start(first = false) {
     welcome.stop();
     const wall = new URLSearchParams(location.search).has('wallpaper');
     const { sceneHash, text } = readNote(location.hash);
     const incoming = Studio.unpack(sceneHash);
+    const firstYard = !active && !incoming && !wall;
     if (!active) {
       active = id();
-      saved[active] = Studio.fresh();
+      saved[active] = starterYard();
     }
     // Opening a partly readable gallery must not rewrite the source on startup.
     openScene(incoming || saved[active], !!incoming, !Object.keys(protectedEntries).length);
@@ -255,6 +263,8 @@ import { invitePanel, readNote } from './invites.js';
       (query.has('welcome') || (disk && !welcome.seenBefore()))
     )
       welcome.open();
+    starterBehindCover = firstYard && welcome.opened;
+    if (firstYard && !welcome.opened) view.reset(true);
   }
   function titleFor(name) {
     const names = Object.values(saved).map((q) => q.name);
@@ -310,9 +320,9 @@ import { invitePanel, readNote } from './invites.js';
     $('#emptyYard').hidden = scene.items.length !== 0;
     $('#yardName').textContent = scene.name === 'Мой дворик' ? 'Снежный двор' : scene.name;
   }
-  function resetView() {
+  function resetView(starter = false) {
     grid(false);
-    view.reset();
+    view.reset(starter);
   }
   function closeTools() {
     commit();
@@ -628,7 +638,7 @@ import { invitePanel, readNote } from './invites.js';
   }
   function layout(i) {
     const before = copy(scene);
-    scene = Studio.fresh(i === 3);
+    scene = i === 4 ? starterYard() : Studio.fresh(i === 3);
     scene.name = before.name;
     if (i === 1) {
       Object.assign(scene, { landZ: 4, landX: 4, ground: 1, relief: 81, bg: 1, weather: 0 });
@@ -641,6 +651,7 @@ import { invitePanel, readNote } from './invites.js';
         insert({ ...Studio.convert(UI.options[0][j + 2]), x: (j - 1.5) * 230, z: -178 });
     }
     render(true);
+    if (i === 4) view.reset(true);
     record(before);
     closeTools();
   }
@@ -1487,7 +1498,8 @@ import { invitePanel, readNote } from './invites.js';
     },
     restore: () => {
       render(true);
-      resetView();
+      resetView(starterBehindCover);
+      starterBehindCover = false;
     },
     openMail: () => commands.letters(),
     run: (command) => commands[command](),

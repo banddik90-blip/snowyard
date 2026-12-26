@@ -87,6 +87,7 @@ async (page) => {
   }
   async function resourceLifecycle(ctx) {
     const p = await tab(ctx)
+    const startCount = await p.locator('#total').textContent()
     await p.route('**/view.js', async (route) => {
       const r = await route.fetch()
       await route.fulfill({
@@ -160,7 +161,7 @@ async (page) => {
       await p.locator('[data-do=safe]').click()
       await p.waitForURL(/safe=1/)
       await p.locator('[data-tab]').first().waitFor()
-      check('Перезапуск WebGL', (await p.locator('#total').textContent()) === '8')
+      check('Перезапуск WebGL', (await p.locator('#total').textContent()) === startCount)
     }
   }
   for (const run of [windowsAndFallback, resourceLifecycle]) {

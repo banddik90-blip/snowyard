@@ -28,6 +28,14 @@ async (page) => {
     await p.goto(base)
     check(await p.locator('#arrival').isVisible(), 'Первый вход')
     const initial = await saved()
+    const { items } = await yard()
+    const hero = items.findIndex((q) => q.type === 0)
+    check(
+      hero >= 0 && items[hero].color === 0 && items[hero].hat === 0 && items[hero].walk > 0 &&
+        items.filter((q) => q.type < 4 || q.type === 11).length === 1,
+      'На старте только один житель — снеговик в красной шапке',
+    )
+    check(items.some((q) => q.type === 4) && items.some((q) => q.type === 5), 'Ёлка и подарки')
     await shot('welcome-a')
     await click('Утро')
     await p.setViewportSize({ width: 1024, height: 640 })
@@ -47,13 +55,13 @@ async (page) => {
     await p.mouse.wheel(0, -100)
     await step(3)
     await click('Предметы во дворе')
-    await p.locator('[data-object="4"]').click()
+    await p.locator('[data-object="' + hero + '"]').click()
     await step(4)
     await click('Случайный наряд')
     await step(5)
     const dressed = await yard()
-    const home = JSON.parse(initial)[await p.evaluate(() => localStorage['snowyard:last:2'])].items[4]
-    const q = dressed.items[4]
+    const home = items[hero]
+    const q = dressed.items[hero]
     check(
       q.x === home.x &&
         q.z === home.z &&
@@ -80,6 +88,17 @@ async (page) => {
     await click('Экран приветствия')
     await esc()
     check((await saved()) === initial, 'Повтор обложки')
+    await click('Настройки двора')
+    await click('Полянка')
+    const group = await saved()
+    check((await yard()).items.filter((q) => q.type === 0).length === 3, 'Полянка с тремя снеговиками')
+    await p.reload()
+    check((await saved()) === group, 'Сохранённый двор остался прежним')
+    await click('Настройки двора')
+    await click('Один снеговик')
+    check((await saved()) === initial, 'Возврат к одному снеговику')
+    await click('Отменить')
+    check((await saved()) === group, 'Отмена смены композиции')
     await click('Мои дворы')
     await click('Новый двор')
     await click('Позвать Гошу')
