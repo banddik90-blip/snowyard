@@ -16,8 +16,10 @@ const Studio = (() => {
       Array.isArray(s.shots) &&
       s.shots.length === 3 &&
       s.shots.every(camera) &&
+      s.items.filter((q) => q.follow).length <= 1 &&
       s.items.every(
         (q) =>
+          (!q.follow || (q.follow === true && S.isResident(q.type))) &&
           num(q.extra, 5) &&
           typeof q.label === 'string' &&
           q.label.length <= 32 &&
@@ -48,11 +50,13 @@ const Studio = (() => {
       if (q.label || q.extra) extras.push([i, q.extra, q.label]);
     });
     const data = [s.social, s.cycle, s.twinkle, s.rays, s.shots, extras];
+    const followed = s.items.findIndex((q) => q.follow);
+    if (followed >= 0) data.push(followed);
     const raw = new TextEncoder().encode(JSON.stringify(data));
     let txt = '';
     for (const c of raw) txt += String.fromCharCode(c);
     return (
-      S.pack(s).replace('v2-', 'v3-') +
+      S.pack(s).replace('v2-', followed >= 0 ? 'v4-' : 'v3-') +
       '.' +
       btoa(txt).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
     );
@@ -66,23 +70,29 @@ const Studio = (() => {
   }
   function decode(hash) {
     if (typeof hash !== 'string' || hash.length > 160000) throw Error('Слишком длинная ссылка');
-    if (!/^#v3-/.test(hash)) return upgrade(S.unpack(hash));
+    const hasFollow = hash.startsWith('#v4-');
+    if (!hasFollow && !/^#v3-/.test(hash)) return upgrade(S.unpack(hash));
     const parts = hash.split('.');
     if (parts.length !== 2 || !/^[a-zA-Z0-9_-]+$/.test(parts[1])) throw Error('Формат ссылки');
-    const s = upgrade(S.unpack(parts[0].replace('v3-', 'v2-')));
+    const s = upgrade(S.unpack(parts[0].replace(/^#v[34]-/, '#v2-')));
     const bytes = Uint8Array.from(atob(parts[1].replaceAll('-', '+').replaceAll('_', '/')), (c) =>
       c.charCodeAt(0)
     );
     const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
     if (
       !Array.isArray(data) ||
-      data.length !== 6 ||
+      data.length !== (hasFollow ? 7 : 6) ||
       !Array.isArray(data[5]) ||
       data[5].length > s.items.length
     )
       throw Error('Формат снимка');
     const [social, cycle, twinkle, rays, shots, extras] = data;
     Object.assign(s, { social, cycle, twinkle, rays, shots });
+    if (hasFollow) {
+      const index = data[6];
+      if (!num(index, s.items.length - 1)) throw Error('Неизвестный герой');
+      s.items[index].follow = true;
+    }
     let prev = -1;
     for (const row of extras) {
       if (!Array.isArray(row) || row.length !== 3 || !num(row[0], s.items.length - 1) || row[0] <= prev)
@@ -96,6 +106,9 @@ const Studio = (() => {
   function outfit({ hat, wool, color, arm, face, extra }) {
     return { hat, wool, color, arm, face, extra };
   }
-  return { valid, upgrade, fresh, convert, pack, unpack, outfit };
+  function dressedAs(person, preset) {
+    return Object.entries(outfit(preset)).every(([key, v]) => person[key] === (v ?? 0));
+  }
+  return { valid, upgrade, fresh, convert, pack, unpack, outfit, dressedAs };
 })();
 if (typeof module === 'object') module.exports = Studio;

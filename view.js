@@ -253,7 +253,10 @@ export function createView(canvas, events) {
     if (!s.trails) return;
     let count = 0;
     for (const mark of marks) {
-      const u = (time - mark.start) / [54, 28, 14, 5][s.weather];
+      // Snow already deposited stays in the print when the weather clears.
+      mark.cover += (time - mark.last) / [54, 28, 14, 5][s.weather];
+      mark.last = time;
+      const u = mark.cover;
       if (u >= 1) continue;
       const k = Math.sqrt(1 - u);
       mark.t.scale.set(mark.x * k, 1, mark.z * k);
@@ -287,7 +290,7 @@ export function createView(canvas, events) {
     }
   }
   function attention(i, pose) {
-    if (!mouse || down || s.items[i].type !== 0) return 0;
+    if (!mouse || down || !Space.isResident(s.items[i].type)) return 0;
     const pt = screen(i),
       dx = mouse.x - pt.x,
       dy = mouse.y - pt.y;
@@ -365,6 +368,7 @@ export function createView(canvas, events) {
         if (!obj.isSprite) obj.geometry.dispose();
       }
   }
+  let footprintTerrain;
   function update(data, resetCam = false) {
     const snapshot =
       !resetCam && motion && s === data
@@ -393,7 +397,9 @@ export function createView(canvas, events) {
       prepareSupport(actors[i], i, q);
     });
     motion = Space.walkers(s, snapshot);
-    if (resetCam || !snapshot.length) {
+    const terrain = [s.width, s.depth, s.landX, s.landZ, s.relief, s.trails, s.ground].join();
+    if (resetCam || !snapshot.length || terrain !== footprintTerrain) {
+      footprintTerrain = terrain;
       footprint = 0;
       marks.length = 0;
       footprints.count = 0;
@@ -452,7 +458,7 @@ export function createView(canvas, events) {
         t.rotateY(p.yaw * rad);
         t.scale.set(q.sx * 0.01, 1, q.sz * 0.021);
         t.updateMatrix();
-        marks[footprint++ % 180] = { t, start: time, x: t.scale.x, z: t.scale.z };
+        marks[footprint++ % 180] = { t, last: time, cover: 0, x: t.scale.x, z: t.scale.z };
       }
       a.step = step;
     });
@@ -471,7 +477,7 @@ export function createView(canvas, events) {
     proxy.rotation.copy(a.rotation);
     gizmo.setMode(mode);
     gizmo.setSpace(mode === 'scale' ? 'local' : 'world');
-    gizmo.showY = mode !== 'translate' || q.type >= 3;
+    gizmo.showY = mode !== 'translate' || !Space.onFoot(q.type);
     gizmo.attach(proxy);
   }
   function select(i, action = 'direct') {
@@ -625,7 +631,10 @@ export function createView(canvas, events) {
       events.begin();
     }
     dragged = true;
-    if (watch) return;
+    if (watch) {
+      if (cinema) cameraMode(0);
+      return;
+    }
     const h = pick(e);
     if (tool !== 'pick') stamp(e, h);
     else if (down.start && down.floor && h.floor) {
@@ -649,8 +658,7 @@ export function createView(canvas, events) {
     if (!watch && (tool !== 'pick' || (h.start && dragged))) {
       events.commit();
       if (h.start && dragged) events.inspect();
-    }
-    else if (!dragged && e.type === 'pointerup') {
+    } else if (!dragged && e.type === 'pointerup') {
       if (watch) {
         if (bait && h.floor) {
           motion.react('treat', h.floor.x * 100, h.floor.z * 100);
@@ -670,12 +678,22 @@ export function createView(canvas, events) {
   });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   orbit.addEventListener('start', () => {
-    if (cinema) cameraMode(0);
+    if (cinema && !down) cameraMode(0);
   });
+  let passage = null;
+  function changeHero(id) {
+    const from = orbit.target.clone();
+    const distance = id < 0 ? 0 : from.distanceTo(center(id));
+    passage =
+      distance > 2.25 && focus >= 0
+        ? { from, elapsed: 0, distance, range: cam.position.distanceTo(from) }
+        : null;
+    focus = id;
+    nextPortrait = 0;
+  }
   function cameraMode(v, hero = -1) {
     cinema = v === 3 && !actors[hero] ? 0 : v;
-    focus = cinema === 3 ? hero : -1;
-    nextPortrait = 0;
+    changeHero(cinema === 3 ? hero : -1);
     focusClock = 0;
     events.camera(cinema);
   }
@@ -715,6 +733,40 @@ export function createView(canvas, events) {
     toys.step(time);
   }
 
+  function track(i, dt) {
+    const dest = center(i);
+    const dir = followPortrait(i);
+    const offset = cam.position.clone().sub(orbit.target);
+    const angle = Math.atan2(offset.x, offset.z);
+    const diff = Math.atan2(dir.x, dir.z) - angle;
+    const turn = Math.atan2(Math.sin(diff), Math.cos(diff));
+    const ease = 1 - Math.exp(-dt * 3);
+    const theta = angle + clamp(turn * ease, -1.7 * dt, 1.7 * dt);
+    const height = Space.bounds(s.items[i]).h;
+    const close = Math.max(2.61, height * 2.31);
+    let range = T.MathUtils.lerp(offset.length(), close, ease);
+    if (passage) {
+      // Ease out before traversing a long gap, so at least one subject remains in frame.
+      const k = Math.min(1, (passage.elapsed += dt) / 1.52);
+      const pan = T.MathUtils.smoothstep(k, 0.16, 0.84);
+      const wide = Math.max(
+        close,
+        passage.range,
+        (passage.distance * 0.67 + height * 0.48) / Math.tan(cam.fov * rad * 0.5) / Math.min(cam.aspect, 1.42)
+      );
+      const pull = k < 0.5 ? T.MathUtils.smoothstep(k, 0, 0.46) : 1 - T.MathUtils.smoothstep(k, 0.54, 1);
+      range = T.MathUtils.lerp(T.MathUtils.lerp(passage.range, close, pan), wide, pull);
+      orbit.maxDistance = Math.max(orbit.maxDistance, range);
+      orbit.target.lerpVectors(passage.from, dest, pan);
+      if (k === 1) passage = null;
+    } else orbit.target.lerp(dest, ease);
+    const y = T.MathUtils.lerp(offset.normalize().y, dir.y, ease);
+    const plane = Math.sqrt(Math.max(0, 1 - y * y));
+    cam.position
+      .set(Math.sin(theta) * plane, y, Math.cos(theta) * plane)
+      .multiplyScalar(range)
+      .add(orbit.target);
+  }
   function animate(now) {
     if (!s || document.hidden) return;
     const delta = now - last;
@@ -729,22 +781,12 @@ export function createView(canvas, events) {
     if (cinema === 2 || cinema === 3) {
       focusClock -= step;
       if (cinema === 2 && (focusClock < 0 || focus < 0)) {
-        const ids = actors.map((a, i) => (s.items[i].type < 4 ? i : -1)).filter((i) => i >= 0);
+        const ids = actors.map((a, i) => (Space.isResident(s.items[i].type) ? i : -1)).filter((i) => i >= 0);
         if (!ids.length) cameraMode(1);
-        else focus = ids[(ids.indexOf(focus) + 1) % ids.length];
+        else changeHero(ids[(ids.indexOf(focus) + 1) % ids.length]);
         focusClock = 9;
       }
-      if (focus >= 0 && actors[focus]) {
-        const dest = center(focus),
-          dir =
-            cinema === 3 ? followPortrait(focus) : point(Math.sin(time * 0.25) * 0.43, 0.21, 1).normalize();
-        const ease = 1 - Math.exp(-dt * 2.1);
-        orbit.target.lerp(dest, ease);
-        cam.position.lerp(
-          dest.clone().addScaledVector(dir, Math.max(2.61, Space.bounds(s.items[focus]).h * 2.3)),
-          ease
-        );
-      }
+      if (focus >= 0 && actors[focus]) track(focus, dt);
     }
     orbit.target.x = clamp(orbit.target.x, -s.width * 0.5, s.width * 0.5);
     orbit.target.z = clamp(orbit.target.z, -s.depth * 0.5, s.depth * 0.5);

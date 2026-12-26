@@ -1,6 +1,11 @@
 const Space = (() => {
   const old = typeof module === 'undefined' ? Yard : require('./model.js');
   const { clamp } = old;
+  // Append new types after the fixed v1 table. All IDs still occupy one byte.
+  const goose = old.types.length;
+  const types = [...old.types, 'Гусь'];
+  const isResident = (type) => type === goose || (type >= 0 && type < 4);
+  const onFoot = (type) => isResident(type) && type !== 3;
   const world = {
     width: [10, 28, 14],
     depth: [8, 22, 10],
@@ -26,7 +31,7 @@ const Space = (() => {
     speed: [10, 180, 85],
   };
   const properties = {
-    type: [0, 10, 0],
+    type: [0, types.length - 1, 0],
     x: [-1400, 1400, 0],
     z: [-1100, 1100, 0],
     lift: [0, 1300, 0],
@@ -51,11 +56,11 @@ const Space = (() => {
       ([k, [lo, hi]]) => Number.isInteger(value[k]) && value[k] >= lo && value[k] <= hi
     );
   function count(s) {
-    return s.items.filter((q) => q?.type < 4).length;
+    return s.items.filter((q) => isResident(q?.type)).length;
   }
   function hasRoom(s, type) {
     const n = count(s);
-    return type < 4 ? n < 300 : s.items.length - n < 100;
+    return isResident(type) ? n < 300 : s.items.length - n < 100;
   }
   const valid = (s) =>
     !!s &&
@@ -85,7 +90,7 @@ const Space = (() => {
       sz: size,
       x: Math.round((q.x - 500) * 1.31),
       z: Math.round((q.y - 540) * 0.81),
-      walk: type === 0 ? 1 : 0,
+      walk: type === goose ? 2 : type === 0 ? 1 : 0,
     };
   }
   function upgrade(s) {
@@ -166,7 +171,22 @@ const Space = (() => {
       return null;
     }
   }
-  const api = { count, hasRoom, world, properties, valid, convert, upgrade, fresh, pack, unpack };
+  const api = {
+    types,
+    goose,
+    isResident,
+    onFoot,
+    count,
+    hasRoom,
+    world,
+    properties,
+    valid,
+    convert,
+    upgrade,
+    fresh,
+    pack,
+    unpack,
+  };
   const rad = Math.PI / 180;
   const sizes = [
     [1.24, 2.44, 0.78],
@@ -180,6 +200,7 @@ const Space = (() => {
     [0.43, 0.52, 0.42],
     [0.4, 1.61, 0.14],
     [1.09, 3.54, 1.09],
+    [0.48, 1.66, 0.72],
   ];
   function ground(s, x, z) {
     const u = clamp((x * 2) / s.width, -1, 1),
@@ -211,7 +232,7 @@ const Space = (() => {
     const q = { ...obj };
     q.yaw = wrap(q.yaw);
     for (const [key, [a, b]] of Object.entries(properties)) q[key] = clamp(Math.round(q[key]), a, b);
-    if (q.type < 3) {
+    if (onFoot(q.type)) {
       q.lift = 0;
       q.pitch = clamp(q.pitch, -15, 15);
       q.roll = clamp(q.roll, -15, 15);
@@ -239,7 +260,7 @@ const Space = (() => {
     return q;
   }
   function radius(q) {
-    const r = [0.68, 0.37, 0.38, 0.24, 0.89, 0.45, 0.17, 0.73, 0.38, 0.15, 0.89][q.type];
+    const r = [0.68, 0.37, 0.38, 0.24, 0.89, 0.45, 0.17, 0.73, 0.38, 0.15, 0.89, 0.48][q.type];
     return r * Math.max(q.sx, q.sz) * 0.01;
   }
   function conflict(q, other) {
@@ -292,7 +313,7 @@ const Space = (() => {
       s.items.some(
         (o, j) =>
           j !== i &&
-          o.type >= 4 &&
+          !isResident(o.type) &&
           Math.hypot(o.x - q.x, o.z - q.z) < radius(o) * 100 &&
           Math.abs(base - o.lift / 100 - ground(s, o.x / 100, o.z / 100) - bounds(o).h) < 0.1
       )
@@ -322,7 +343,7 @@ const Space = (() => {
       wait: rand() * 1.7,
       mood: 'idle',
       express: 0,
-      trait: q.type < 4 ? traits[i % 3].name : '',
+      trait: isResident(q.type) ? traits[i % 3].name : '',
     }));
     const bodies = s.items.map((q, i) => {
       const p = poses[i],
@@ -356,7 +377,7 @@ const Space = (() => {
         lz,
         r: radius(q) * 100,
         top: q.lift + bounds(q).h * 100,
-        speed: [45, 68, 38, 0][q.type] * trait.pace,
+        speed: (q.type === goose ? 54 : [45, 68, 38, 0][q.type]) * trait.pace,
         bend: rand() * Math.PI * 2,
         vx: 0,
         vz: 0,
@@ -370,7 +391,7 @@ const Space = (() => {
         lastZ: p.z,
       };
     });
-    const residents = bodies.filter((b) => b.q.type < 4);
+    const residents = bodies.filter((b) => isResident(b.q.type));
     const movers = residents.filter((b) => b.reach && b.speed);
     function react(kind, x, z) {
       if (kind === 'clear') {
@@ -429,7 +450,7 @@ const Space = (() => {
               d2 = dx * dx + dz * dz,
               r = b.r + o.r;
             if (d2 < (r + 172) ** 2) near.push(o);
-            if (s.social !== 0 && o.q.type < 3 && d2 < (r + gap) ** 2) {
+            if (s.social !== 0 && onFoot(o.q.type) && d2 < (r + gap) ** 2) {
               friend = o;
               gap = Math.sqrt(d2) - r;
             }
@@ -465,7 +486,7 @@ const Space = (() => {
           if (dot <= 0) continue;
           const t = Math.min(1, dot / (vx * vx + vz * vz));
           const d2 = (rx - t * vx) ** 2 + (rz - t * vz) ** 2;
-          const space = r + (o.q.type < 4 ? 18 : 8);
+          const space = r + (isResident(o.q.type) ? 18 : 8);
           if (d2 < space * space) cost += (space - Math.sqrt(d2)) * (0.32 - 0.16 * t);
           if (cost >= best) break;
         }

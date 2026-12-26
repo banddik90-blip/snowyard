@@ -1134,3 +1134,41 @@ body.unsupported .edit {
 #editor .scrollers .outfit button:disabled {
   opacity: 0.52;
 }
+
+.strip button {
+  position: relative;
+}
+[data-count] {
+  position: absolute;
+  right: 4px;
+  top: 3px;
+  border-radius: 20px;
+  min-width: 19px;
+  padding: 2px 5px;
+  background: #2459ac;
+  color: white;
+  font-size: 11px;
+  box-shadow: 0 1px 5px #14398235;
+}
+.manage {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.manage select {
+  flex: 1;
+  min-width: 0;
+  background: white;
+  font:
+    800 14px Nunito,
+    system-ui;
+  color: #26457b;
+  border: 1px solid #c6d7f0;
+  padding: 7px;
+  border-radius: 10px;
+}
+.manage .slim {
+  font-size: 13px;
+  color: #99405c;
+}

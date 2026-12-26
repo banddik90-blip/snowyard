@@ -99,7 +99,7 @@ const Panels = (() => {
       const range = Space.properties[key].slice(0, 2);
       if (key === 'x') range.splice(0, 2, -s.width * 50, s.width * 50);
       if (key === 'z') range.splice(0, 2, -s.depth * 50, s.depth * 50);
-      if (q.type < 3 && ['pitch', 'roll'].includes(key)) range.splice(0, 2, -15, 15);
+      if (Space.onFoot(q.type) && ['pitch', 'roll'].includes(key)) range.splice(0, 2, -15, 15);
       if (key === 'lift') range[1] = [4, 6, 7, 8, 10].includes(q.type) ? 120 : s.height * 100;
       return row(
         key,
@@ -109,14 +109,13 @@ const Panels = (() => {
         key.startsWith('s') ? '%' : key === 'lift' || key.length === 1 ? ' см' : '°'
       );
     };
-    const walk =
-      q.type < 3
-        ? `<label class="setting">Прогулка<select aria-label="Прогулка" data-value="walk">${['Стоит на месте', 'Рядом · 1,2 м', 'Недалеко · 2,4 м', 'Вокруг · 3,6 м', 'Далеко · 4,8 м'].map((n, i) => `<option value="${i}" ${i === q.walk ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`
-        : '';
+    const walk = Space.onFoot(q.type)
+      ? `<label class="setting">Прогулка<select aria-label="Прогулка" data-value="walk">${['Стоит на месте', 'Рядом · 1,2 м', 'Недалеко · 2,4 м', 'Вокруг · 3,6 м', 'Далеко · 4,8 м'].map((n, i) => `<option value="${i}" ${i === q.walk ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`
+      : '';
     let body;
     if (mode === 'direct')
       body =
-        (q.type < 4
+        (Space.isResident(q.type)
           ? '<label class="resident"><input id="residentName" maxlength="32" aria-label="Имя жителя" placeholder="Дать имя"><span>' +
             trait +
             '</span></label>'
@@ -134,7 +133,7 @@ const Panels = (() => {
       body =
         meter('x') +
         meter('z') +
-        (q.type >= 3
+        (!Space.onFoot(q.type)
           ? meter('lift') +
             '<p>' +
             ([5, 9].includes(q.type)
@@ -169,8 +168,10 @@ const Panels = (() => {
   function catalog(s) {
     const safe = (t) => t.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
     return `<div class="row"><h2>В моём дворе · ${s.items.length}</h2>${btn('close', 'close', 'Закрыть', 'quiet')}</div>
+ <div class="manage"><select aria-label="Группа предметов" id="kind"><option value="">Все виды</option>${[...new Set(s.items.map((q) => q.type))].map((t) => '<option value="' + t + '">' + Space.types[t] + ' · ' + s.items.filter((q) => q.type === t).length + '</option>').join('')}</select>
+ <button class="slim" disabled data-do="removeGroup">Убрать группу</button></div>
  <input type="search" id="filter" placeholder="Найти предмет" aria-label="Поиск по двору">
- <div class="objectsList">${s.items.map((q, i) => `<div class="objectRow" data-name="${Yard.types[q.type].toLowerCase()}"><button data-object="${i}">${Art.svg(q, q.type === 0 ? 'avatar' : 'full')} ${safe(q.label) || Yard.types[q.type]} ${i + 1}</button><button data-dup="${i}" aria-label="Копия ${i + 1}">${icon('copy')}</button><button data-cut="${i}" aria-label="Убрать ${i + 1}">${icon('trash')}</button></div>`).join('') || '<p>Пока пусто. Выбери персонажа или декор внизу.</p>'}</div>`;
+ <div class="objectsList">${s.items.map((q, i) => `<div class="objectRow" data-kind="${q.type}" data-name="${Space.types[q.type].toLowerCase()}"><button data-object="${i}">${Art.svg(q, q.type === 0 ? 'avatar' : 'full')} ${safe(q.label) || Space.types[q.type]} ${i + 1}</button><button data-dup="${i}" aria-label="Копия ${i + 1}">${icon('copy')}</button><button data-cut="${i}" aria-label="Убрать ${i + 1}">${icon('trash')}</button></div>`).join('') || '<p>Пока пусто. Выбери персонажа или декор внизу.</p>'}</div>`;
   }
   return { catalog, environment, inspector };
 })();

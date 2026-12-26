@@ -412,6 +412,24 @@ const Art = (() => {
     }
   }
   // [width, height, physical height relative to a snowman, top]
+  function holidayGoose() {
+    return (
+      l('M-16 108v25h-12M6 105v28H-5', '#f6992c', 9) +
+      e(5, 94, 41, 26, '@ice') +
+      p('M-34 95Q-25 79 -31 46L-14 40Q-11 71 1 86Z', '@ice') +
+      e(-25, 40, 18, 19, '@ice') +
+      p('M-39 40Q-70 46 -53 51H-37Z', '@carrot') +
+      bead(-31, 37, 3.8) +
+      p('M-41 27Q-22 -8 3 19L-4 23Q-6 19 -9 30Z', '@y') +
+      l('M-40 27Q-20 23 -10 31', white, 7) +
+      dot(1, 21, 5, white) +
+      l('M-32 64L-9 61M-26 64L-21 88', '@y', 11) +
+      p('M0 71V41H39V71Z', '#ce1036') +
+      l('M19 41V71M0 47H39', '#f8c23c', 5) +
+      l('M19 41Q0 21 5 38L19 41Q40 20 33 37Z', '#f8c23c', 5) +
+      e(13, 91, 25, 15, '@ice')
+    );
+  }
   const dims = [
     [278, 269, 1, 0],
     [129, 174, 0.37, -29],
@@ -424,6 +442,7 @@ const Art = (() => {
     [104, 70, 0.15, -10],
     [96, 184, 0.48, -4],
     [218, 271, 1.1, -28],
+    [124, 149, 0.42, 0],
   ];
   function svg(q, part = 'full') {
     const id = 'art' + ++seq + '-';
@@ -437,7 +456,14 @@ const Art = (() => {
     else if (part === 'hat') body = q.hat === 5 ? head(q) : hat(q);
     else if (part === 'face') body = head({ ...q, hat: 5 });
     else if (part === 'scarf') body = scarf(q);
-    else body = !q.type ? snowman(q) : q.type < 4 ? friend(q) : decor(q);
+    else
+      body = !q.type
+        ? snowman(q)
+        : q.type === Space.goose
+          ? holidayGoose()
+          : Space.isResident(q.type)
+            ? friend(q)
+            : decor(q);
     return `<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" viewBox="${box}" stroke-linecap="round" stroke-linejoin="round"><defs>${defs(q)}</defs>${g(q.flip ? 'scale(-1 1)' : '', body)}</svg>`
       .replaceAll('id="', 'id="' + id)
       .replaceAll('url(#', 'url(#' + id);

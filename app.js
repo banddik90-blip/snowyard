@@ -328,7 +328,7 @@ import { createView } from './view.js';
       return -1;
     }
     if (!Space.hasRoom(scene, q.type)) {
-      toast(q.type < 4 ? 'В этом дворе уже 300 обитателей' : 'В этом дворе уже 100 украшений');
+      toast(Space.isResident(q.type) ? 'В этом дворе уже 300 обитателей' : 'В этом дворе уже 100 украшений');
       return -1;
     }
     const fit = Space.place(scene, q, -1, strict, snapping ? 25 : 1);
@@ -348,6 +348,7 @@ import { createView } from './view.js';
       const q = clone
         ? { ...data, x: data.x + 60 }
         : { ...Studio.convert(data), x: Math.round(target.x * 100), z: Math.round(target.z * 100) };
+      if (clone) delete q.follow;
       const i = insert(q);
       if (i < 0) {
         break;
@@ -382,14 +383,16 @@ import { createView } from './view.js';
     view.paint(brushMode, brushSize);
     const bar = $('#brushTools');
     bar.hidden = false;
-    bar.innerHTML = `<strong>${Yard.types[data.type]}</strong><button class="on" data-paint="place">Ставить</button><button data-paint="draw">Кисть</button><button data-paint="erase">Ластик</button><input id="radius" aria-label="Радиус кисти" type="range" min="25" max="300" value="${brushSize * 100}">${btn('close', 'close', 'Готово', 'quiet')}`;
+    bar.innerHTML = `<strong>${Space.types[data.type]}</strong><button class="on" data-paint="place">Ставить</button><button data-paint="draw">Кисть</button><button data-paint="erase">Ластик</button><input id="radius" aria-label="Радиус кисти" type="range" min="25" max="300" value="${brushSize * 100}">${btn('close', 'close', 'Готово', 'quiet')}`;
     toast('Щёлкни по снегу. Shift + клик ставит декор на предмет.');
   }
   function paint(tool, floor, hit, radius, surface) {
     if (!paintType) return;
     if (tool === 'erase') {
       scene.items = scene.items.filter(
-        (q, i) => q.type < 4 || (i !== hit && Math.hypot(q.x * 0.01 - floor.x, q.z * 0.01 - floor.z) > radius)
+        (q, i) =>
+          Space.isResident(q.type) ||
+          (i !== hit && Math.hypot(q.x * 0.01 - floor.x, q.z * 0.01 - floor.z) > radius)
       );
     } else {
       for (let i = 0; i < (tool === 'place' ? 1 : Math.ceil(radius * 2)); i++) {
@@ -422,7 +425,8 @@ import { createView } from './view.js';
   function env(key, value) {
     begin();
     scene[key] = value;
-    if (['width', 'depth', 'height'].includes(key)) {
+    // A changed profile changes available headroom as well as contact height.
+    if (['width', 'depth', 'height', 'landX', 'landZ', 'relief'].includes(key)) {
       scene.items = copy(draft.items);
       Space.arrange(scene);
       if (scene.items.some((q, i) => scene.items.slice(i + 1).some((o) => Space.conflict(q, o)))) {
@@ -487,10 +491,19 @@ import { createView } from './view.js';
     }
     if (el.id === 'startSize') startSize = +el.value;
     if (el.id === 'search' || el.id === 'group') catalogFilters();
-    if (el.id === 'filter') {
-      const search = el.value.toLowerCase().replaceAll('ё', 'е');
-      const els = document.querySelectorAll('.objectRow');
-      els.forEach((b) => (b.hidden = !b.textContent.toLowerCase().replaceAll('ё', 'е').includes(search)));
+    if (el.id === 'filter' || el.id === 'kind') {
+      const key = $('#filter').value.toLowerCase().replaceAll('ё', 'е'),
+        kind = $('#kind').value;
+      let n = 0;
+      editor.querySelectorAll('.objectRow').forEach((b) => {
+        b.hidden =
+          (kind !== '' && kind !== b.dataset.kind) ||
+          !(b.dataset.name + ' ' + b.textContent).toLowerCase().replaceAll('ё', 'е').includes(key);
+        if (!b.hidden) n++;
+      });
+      const remove = editor.querySelector('[data-do=removeGroup]');
+      remove.disabled = kind === '' || !n;
+      remove.title = remove.disabled ? 'Выбери вид' : 'Убрать выделенный вид из результатов поиска · ' + n;
     }
     if (el.id === 'linked') linked = el.checked;
     if (el.id === 'radius') {
@@ -499,7 +512,15 @@ import { createView } from './view.js';
     }
   });
   editor.addEventListener('change', commit);
-  $('#cameraPath').onchange = () => view.cameraMode(+$('#cameraPath').value, +$('#hero').value);
+  function selectCamera(mode, id = -1) {
+    view.cameraMode(mode, id);
+    if (shared) return;
+    const before = copy(scene);
+    for (const item of scene.items) delete item.follow;
+    if (mode === 3 && Space.isResident(scene.items[id]?.type)) scene.items[id].follow = true;
+    record(before);
+  }
+  $('#cameraPath').onchange = () => selectCamera(+$('#cameraPath').value, +$('#hero').value);
   $('#hero').onchange = $('#cameraPath').onchange;
   function quality() {
     const o = view.settings();
@@ -568,7 +589,7 @@ import { createView } from './view.js';
     const el = $('#hero');
     el.replaceChildren();
     scene.items.forEach((q, i) => {
-      if (q.type < 4) el.add(new Option((q.label || Yard.types[q.type]) + ' · ' + (i + 1), i));
+      if (Space.isResident(q.type)) el.add(new Option((q.label || Space.types[q.type]) + ' · ' + (i + 1), i));
     });
     $('#cameraPath').options[3].disabled = !el.length;
     $('[data-do=nextKind]').disabled = !el.length;
@@ -579,7 +600,8 @@ import { createView } from './view.js';
     let count = 0;
     palette.querySelectorAll('[data-pick]').forEach((b) => {
       const matches = group === -1 || Math.floor(+b.dataset.pick / 6) === group;
-      b.hidden = !matches || !b.textContent.toLowerCase().replaceAll('ё', 'е').includes(search);
+      b.hidden =
+        !matches || !b.getAttribute('aria-label').toLowerCase().replaceAll('ё', 'е').includes(search);
       if (!b.hidden) count++;
     });
     $('#nothing').hidden = count > 0;
@@ -682,7 +704,14 @@ import { createView } from './view.js';
     watching = on;
     if (!on) wallLocked = false;
     view.watch(on);
-    if (on) residentList();
+    if (on) {
+      residentList();
+      const id = scene.items.findIndex((q) => q.follow);
+      if (id >= 0) {
+        $('#hero').value = id;
+        view.cameraMode(3, id);
+      }
+    }
     document.body.classList.toggle('watching', on);
     document.body.classList.remove('asleep');
     $('#watchBar [data-do=edit] span').textContent = shared ? 'Сделать копию' : 'В редактор';
@@ -815,12 +844,21 @@ import { createView } from './view.js';
     popup(
       'Поделиться двором',
       `<p>По ссылке откроется копия двора. Твои следующие изменения останутся у тебя.</p>
+      <p id="cameraNote" hidden></p>
       <div class="pair"><input aria-label="Ссылка на двор" readonly>${btn('link', 'link', 'Копировать', 'primary', true)}</div>
       <label class="check"><input type="checkbox"> Открыть как заставку без кнопок</label>
       <p>Если ссылка не помещается в сообщение, отправь файл. Его можно открыть в «Моих дворах».</p>
       ${btn('export', 'copy', 'Файл двора', 'secondary wide', true)}
       <div class="foot">${btn('photo', 'camera', 'Скачать PNG', 'secondary', true)}${btn('jpeg', 'camera', 'JPEG', 'secondary', true)}</div><button class="secondary wide card" data-do="card">Открытка с названием · PNG</button><p role="status" id="feedback"></p>`
     );
+    const followed = scene.items.find((q) => q.follow);
+    if (followed) {
+      $('#cameraNote').hidden = false;
+      $('#cameraNote').textContent =
+        'Камера будет следить за героем «' +
+        (followed.label || Space.types[followed.type]) +
+        '». Для обзора всего двора выбери свободную камеру в режиме просмотра.';
+    }
     const input = modal.querySelector('[readonly]'),
       mode = modal.querySelector('[type=checkbox]');
     function refresh() {
@@ -890,15 +928,29 @@ import { createView } from './view.js';
     erase,
   };
   const extra = {
+    removeGroup: () => {
+      if (!$('#kind')?.value) return;
+      const before = copy(scene);
+      const ids = new Set(
+        [...editor.querySelectorAll('.objectRow:not([hidden]) [data-object]')].map((b) => +b.dataset.object)
+      );
+      scene.items = scene.items.filter((q, i) => !ids.has(i));
+      render();
+      record(before);
+      list();
+      toast('Убрано · ' + ids.size + '. Вернуть — Ctrl + Z');
+    },
     nextKind: () => {
       const i = +$('#hero').value;
-      const kinds = [...new Set(scene.items.map((q) => q.type).filter((v) => v < 4))].sort();
+      const kinds = [...new Set(scene.items.map((q) => q.type).filter(Space.isResident))].sort(
+        (a, b) => a - b
+      );
       if (!kinds.length) return;
       const next = kinds[(kinds.indexOf(scene.items[i]?.type) + 1) % kinds.length];
       const id = scene.items.findIndex((q) => q.type === next);
       $('#hero').value = id;
-      view.cameraMode(3, id);
-      toast(Yard.types[next]);
+      selectCamera(3, id);
+      toast(Space.types[next]);
     },
     views,
     safe: recovery,
@@ -930,7 +982,8 @@ import { createView } from './view.js';
     pause,
     quality,
     front: () => {
-      view.cameraMode(0);
+      if (watching) selectCamera(0);
+      else view.cameraMode(0);
       resetView();
     },
     look: () => view.focusOn(selection),

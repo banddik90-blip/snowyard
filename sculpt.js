@@ -1,3 +1,4 @@
+import { buildGoose, animateGoose } from './goose.js';
 import * as T from './assets/three.js';
 
 const yarn = [0xed2338, 0x04afb2, 0x9b58e7, 0xff9f15, 0x246bf0, 0xff5293, 0x243050];
@@ -31,7 +32,11 @@ surfaces.snow.onBeforeCompile = (shader) => {
    float rim=1.0-clamp(dot(normal,normalize(vViewPosition)),0.0,1.0);
    float shimmer=pow(max(0.0,dot(normal,normalize(vec3(-.69,.55,.7)))),4.0);
    outgoingLight += vec3(.34,.59,.9)*pow(rim,2.4)*.36;
-   outgoingLight += vec3(.84,.93,1.)*step(.977,crystal)*(.12+shimmer)*.53;
+   outgoingLight += vec3(.84,.93,1.)*step(.97,crystal)*(.12+shimmer)*.54;
+   // Grazing light picks out a different band of ice crystals at each viewing angle.
+   vec3 reflected=reflect(-normalize(vViewPosition),normal);
+   float glint=pow(max(0.,dot(reflected,normalize(vec3(-.72,.52,.45)))),12.);
+   outgoingLight+=vec3(.69,.86,1.)*glint*(.125+.86*step(.925,crystal));
    #include <opaque_fragment>
  `
   );
@@ -704,8 +709,8 @@ function snowman(q, root) {
     feet = [];
   for (const s of [-1, 1]) {
     const h = arm(q, s);
-    h.position.set(0.49 * s, 0.777, 0.022);
-    if (q.arm === 3) h.rotation.y = 1.74 * s;
+    // A folded arm pivots at the rear edge of the shoulder, inside the snow.
+    h.position.set((q.arm === 3 ? 0.55 : 0.49) * s, 0.777, q.arm === 3 ? -0.123 : 0.022);
     body.add(h);
     hands.push(h);
     const f = group(root, s * 0.248, 0.108, 0.103);
@@ -805,13 +810,14 @@ function animator(p, q) {
         d *
         (0.05 * Math.sin(t * 1.5 + i) +
           (raised ? 0.16 * Math.sin(t * 4) * (1 - free) : 0) +
-          welcome * (waveAngle + 0.19 * Math.sin(t * 10.4)) +
-          (raised ? 0.31 : 0.65) * scare +
+          welcome * (1 - throwing) * (waveAngle + 0.19 * Math.sin(t * 10.4)) +
+          (raised ? 0.31 : 0.65) * scare * (1 - throwing) +
           throwing * (raised ? 0.24 : 0.59) -
           0.22 * curious);
       hand.rotation.y =
-        (q.arm === 3 ? 1.74 * d * (1 - free) : 0) +
-        d * motion * Math.cos(phase + i * Math.PI) * 0.35 * (1 - free) +
+        d *
+          (1 - free) *
+          ((q.arm === 3 ? 1.38 : 0) + motion * Math.cos(phase + i * Math.PI) * (q.arm === 3 ? 0.11 : 0.35)) +
         (i ? 0.63 * Math.sin(TAU * toss) - 0.41 * throwArc : 0);
       hand.rotation.x = 0.05 * sway + 0.16 * curious;
     }
@@ -1142,24 +1148,29 @@ export function model(q) {
   let entry = models.get(key);
   if (!entry) {
     const base = group();
-    if (!q.type) snowman(q, base);
-    else if (q.type < 4) critter(q, base);
-    else {
+    let animate;
+    if (!q.type) {
+      snowman(q, base);
+      animate = animator;
+    } else if (q.type === Space.goose) {
+      buildGoose(base, yarn[q.color], { group, ball, rod, arc, ring, block, cyl, bake, knit });
+      animate = (p) => animateGoose(p, { plant, stride });
+    } else if (Space.isResident(q.type)) {
+      critter(q, base);
+      animate = critterMotion;
+    } else {
       decoration(q, base);
       bake(base);
     }
-    entry = { base, refs: 0 };
+    entry = { base, animate, refs: 0 };
     models.set(key, entry);
   }
   entry.refs++;
   const p = entry.base.clone();
   p.scale.x = q.flip ? -1 : 1;
-  let animate;
-  if (!q.type) animate = animator(p, q);
-  else if (q.type < 4) animate = critterMotion(p, q);
   return {
     p,
-    animate,
+    animate: entry.animate?.(p, q),
     release() {
       p.removeFromParent();
       if (--entry.refs === 0) {

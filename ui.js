@@ -79,7 +79,7 @@ const UI = (() => {
   ];
   const options = [
     preset,
-    [1, 2, 3].map((t) => Yard.item(t, 0, 0, 100, t === 3 ? 0 : 3)),
+    [1, 2, 3, Space.goose].map((t) => Yard.item(t, 0, 0, 100, t === 3 || t === Space.goose ? 0 : 3)),
     [4, 10, 5, 6, 7, 9, 8].map((t) => Yard.item(t, 0, 0)),
   ];
   const presets = ['Помпон', 'Денди', 'Весельчак', 'Ведёрко', 'Морозко', 'Снежок'];
@@ -126,7 +126,7 @@ const UI = (() => {
     .join('');
   function palette(i, scene) {
     const rows =
-      i === 3 ? snow : i === 4 ? sky : options[i].map((q, j) => (i ? Yard.types[q.type] : presets[j]));
+      i === 3 ? snow : i === 4 ? sky : options[i].map((q, j) => (i ? Space.types[q.type] : presets[j]));
     return `<div class="strip">${rows
       .map((n, j) => {
         const pic =
@@ -136,7 +136,13 @@ const UI = (() => {
               ? snowIcon(j)
               : Art.svg(options[i][j], i === 0 ? 'avatar' : 'full');
         const active = i === 3 ? scene.weather === j : i === 4 ? scene.bg === j : false;
-        return `<button data-pick="${j}" class="${active ? 'on' : ''}"><span>${pic}</span>${n}</button>`;
+        let count = 0;
+        if (i < 3) {
+          const q = options[i][j];
+          count = scene.items.filter((v) => v.type === q.type && (i !== 0 || Studio.dressedAs(v, q))).length;
+        }
+        const badge = count ? '<b aria-hidden="true" data-count>' + count + '</b>' : '';
+        return `<button data-pick="${j}" aria-label="${n}" title="${n}${i < 3 ? ' · во дворе ' + count : ''}" class="${active ? 'on' : ''}"><span>${pic}</span>${n}${badge}</button>`;
       })
       .join('')}</div>${btn('close', 'close', 'Закрыть', 'quiet')}`;
   }
@@ -165,10 +171,10 @@ const UI = (() => {
           () => optionsRow(q, 'arm', Yard.arms, (i) => Art.svg({ ...q, arm: i })),
           () => optionsRow(q, 'extra', detail, (i) => detail[i]),
         ][page]()
-      : [1, 2, 3, 4, 5].includes(q.type)
+      : [1, 2, 3, 4, 5, Space.goose].includes(q.type)
         ? swatches(q, 'color')
         : '';
-    const top = `<div class="row"><h2>${Yard.types[q.type]}</h2><div class="actions">
+    const top = `<div class="row"><h2>${Space.types[q.type]}</h2><div class="actions">
       ${btn('flip', 'flip', 'Отразить')}${btn('clone', 'copy', 'Сделать дубликат')}${btn('delete', 'trash', 'Убрать', 'bad')}${btn('close', 'close', 'Готово', 'done')}
     </div></div>`;
     return { top, dress: choice };
