@@ -1,3 +1,4 @@
+import { playfield } from './playfield.js';
 import * as T from './assets/three.js';
 import { model } from './sculpt.js';
 import { landscape, spot } from './land.js';
@@ -144,7 +145,7 @@ export function createView(canvas, events) {
   orbit.enableDamping = true;
   orbit.dampingFactor = 0.15;
   orbit.maxPolarAngle = Math.PI * 0.478;
-  orbit.minPolarAngle = 0.045;
+  orbit.minPolarAngle = 0.001;
   orbit.minDistance = 1.15;
   orbit.maxDistance = 30;
   orbit.screenSpacePanning = false;
@@ -232,6 +233,77 @@ export function createView(canvas, events) {
   brush.visible = false;
   world.add(brush);
   const under = (t) => Space.ground(s, t.x, t.z);
+
+  const toys = playfield(world),
+    marks = [];
+  let bait = false,
+    snapping = false,
+    mouse = null,
+    frames = 0,
+    stampTime = 0;
+  function clearGame() {
+    bait = false;
+    toys.clear();
+    motion?.react?.('clear', 0, 0);
+    thrown = null;
+    missile.visible = false;
+  }
+  function drawMarks() {
+    footprints.visible = !!s.trails;
+    if (!s.trails) return;
+    let count = 0;
+    for (const mark of marks) {
+      const u = (time - mark.start) / [54, 28, 14, 5][s.weather];
+      if (u >= 1) continue;
+      const k = Math.sqrt(1 - u);
+      mark.t.scale.set(mark.x * k, 1, mark.z * k);
+      mark.t.updateMatrix();
+      footprints.setMatrixAt(count++, mark.t.matrix);
+    }
+    footprints.count = count;
+    footprints.instanceMatrix.needsUpdate = true;
+  }
+  function remember() {
+    return [...cam.position.toArray(), ...orbit.target.toArray()].map((v) => Math.round(v * 10000) / 10000);
+  }
+  function recall(values) {
+    cameraMode(0);
+    orbit.enableDamping = false;
+    orbit.update();
+    orbit.enableDamping = true;
+    cam.position.fromArray(values);
+    orbit.target.fromArray(values, 3);
+    orbit.maxDistance = Math.max(orbit.maxDistance, cam.position.distanceTo(orbit.target));
+    orbit.update();
+  }
+  function overhead(on) {
+    snapping = on;
+    toys.arrange(s, on && !watch);
+    if (on) {
+      const distance =
+        (Math.max(s.depth * 1.12, (s.width * 1.12) / cam.aspect) * 0.5) / Math.tan(cam.fov * rad * 0.5);
+      orbit.maxDistance = Math.max(orbit.maxDistance, distance + 2);
+      recall([0, distance + 0.35, 0.01, 0, 0.35, 0]);
+    }
+  }
+  function attention(i, pose) {
+    if (!mouse || down || s.items[i].type !== 0) return 0;
+    const pt = screen(i),
+      dx = mouse.x - pt.x,
+      dy = mouse.y - pt.y;
+    const near = clamp(1 - Math.hypot(dx, dy) / 295, 0, 1);
+    const angle = Math.atan2(cam.position.x - pose.x * 0.01, cam.position.z - pose.z * 0.01) - pose.yaw * rad;
+    if (Math.cos(angle) < -0.25) return 0;
+    return near * clamp(Math.sin(angle) * 1.1 + dx / 85, -1, 1);
+  }
+  canvas.addEventListener('pointerleave', () => {
+    mouse = null;
+    brush.visible = false;
+  });
+  canvas.addEventListener('pointermove', (ev) => {
+    mouse = { x: ev.clientX, y: ev.clientY };
+  });
+
   function reset() {
     const dist = Math.max(s.depth * 0.35 + 8.8, (s.width * 0.91 * 1.72) / Math.min(2.1, cam.aspect));
     orbit.target.set(0, 1.3, 0);
@@ -306,7 +378,7 @@ export function createView(canvas, events) {
     land.apply(s);
     while (actors.length > s.items.length) clean(actors.pop());
     s.items.forEach((q, i) => {
-      const identity = [q.type, q.color, q.wool, q.hat, q.face, q.arm, q.flip].join();
+      const identity = [q.type, q.color, q.wool, q.hat, q.face, q.arm, q.flip, q.extra].join();
       if (actors[i]?.id !== identity) {
         if (actors[i]) clean(actors[i]);
         const a = makeActor(q);
@@ -323,12 +395,13 @@ export function createView(canvas, events) {
     motion = Space.walkers(s, snapshot);
     if (resetCam || !snapshot.length) {
       footprint = 0;
+      marks.length = 0;
       footprints.count = 0;
     }
     if (resetCam) {
-      thrown = null;
-      missile.visible = false;
+      clearGame();
     }
+    toys.arrange(s, snapping && !watch);
     if (resetCam) reset();
     pose(0);
     if (index >= s.items.length) select(-1);
@@ -346,7 +419,16 @@ export function createView(canvas, events) {
         bottom = floor + q.lift * 0.01;
       a.base.position.set(x, bottom - a.lowest - 0.006, z);
       a.base.rotation.y = p.yaw * rad;
-      a.animate?.(time + i * 5.7, p.walking, p.phase);
+      const gaze = attention(i, p);
+      p.look = paused ? gaze : T.MathUtils.lerp(p.look || 0, gaze, 1 - Math.exp(-dt * 12));
+      p.toss = thrown?.source === i ? clamp((time - thrown.start) / 0.53, 0, 1) : 0;
+      a.animate?.(
+        time + i * 5.7,
+        p.walking,
+        p.phase,
+        p,
+        clamp((s.wind + s.gust * Math.sin(time * 1.72) * 0.32) / 100, -1, 1)
+      );
       const r = Space.radius(q);
       a.shadow.scale.set(r * 3.25, 1, r * 2.15);
       a.shadow.material.opacity = 0.54 / (1 + q.lift * 0.026);
@@ -370,12 +452,11 @@ export function createView(canvas, events) {
         t.rotateY(p.yaw * rad);
         t.scale.set(q.sx * 0.01, 1, q.sz * 0.021);
         t.updateMatrix();
-        footprints.setMatrixAt(footprint++ % 180, t.matrix);
-        footprints.count = Math.min(180, footprint);
-        footprints.instanceMatrix.needsUpdate = true;
+        marks[footprint++ % 180] = { t, start: time, x: t.scale.x, z: t.scale.z };
       }
       a.step = step;
     });
+    drawMarks();
   }
   function syncGizmo() {
     if (index < 0 || mode === 'direct' || watch) {
@@ -445,9 +526,52 @@ export function createView(canvas, events) {
     p.y += Space.bounds(s.items[i]).h * 0.5;
     return p;
   }
+  // Prefer a nearby angle with a clear view of the face and scarf.
+  function portrait(i) {
+    const target = center(i),
+      h = Space.bounds(s.items[i]).h;
+    const dist = Math.max(1.76, h * 2.27);
+    const yaw = motion.poses[i].yaw * rad;
+    let best,
+      score = Infinity;
+    for (const dy of [0.18, 0.47, 0.86]) {
+      for (const da of [0, 0.45, -0.45, 0.84, -0.84, 1.26, -1.26, 1.8, -1.8]) {
+        const theta = yaw + da;
+        const dir = point(Math.sin(theta), dy, Math.cos(theta)).normalize();
+        let cost = Math.abs(da) * 0.67 + dy;
+        if (cost >= score) continue;
+        for (let j = 0; j < actors.length; j++) {
+          if (i === j) continue;
+          const relative = center(j).sub(target);
+          const along = relative.dot(dir);
+          if (along < 0.05 || along > dist + 0.35) continue;
+          const o = s.items[j],
+            r = Space.radius(o) * (o.type === 0 ? 1.54 : 1) + h * 0.18;
+          relative.addScaledVector(dir, -along);
+          const across = Math.hypot(relative.x, relative.z);
+          if (across < r && Math.abs(relative.y) < Space.bounds(o).h * 0.51 + h * 0.23)
+            cost += 2 + 3 * (1 - across / r);
+        }
+        if (cost < score) {
+          score = cost;
+          best = dir;
+        }
+      }
+    }
+    return best;
+  }
+  let nextPortrait = 0,
+    portraitDir;
+  function followPortrait(i) {
+    if (!portraitDir || time >= nextPortrait) {
+      portraitDir = portrait(i);
+      nextPortrait = time + 0.55;
+    }
+    return portraitDir;
+  }
   function focusOn(i) {
     if (!actors[i]) return;
-    const d = cam.position.clone().sub(orbit.target).normalize();
+    const d = portrait(i);
     orbit.target.copy(center(i));
     cam.position.copy(orbit.target).addScaledVector(d, Math.max(1.76, Space.bounds(s.items[i]).h * 2.27));
     orbit.update();
@@ -522,10 +646,18 @@ export function createView(canvas, events) {
     down = null;
     orbit.enabled = true;
     if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
-    if (!watch && (tool !== 'pick' || (h.start && dragged))) events.commit();
+    if (!watch && (tool !== 'pick' || (h.start && dragged))) {
+      events.commit();
+      if (h.start && dragged) events.inspect();
+    }
     else if (!dragged && e.type === 'pointerup') {
       if (watch) {
-        if (h.id >= 0) throwBall(h.id);
+        if (bait && h.floor) {
+          motion.react('treat', h.floor.x * 100, h.floor.z * 100);
+          toys.entice(h.floor, time);
+          bait = false;
+          events.bait(false);
+        } else if (!bait && h.id >= 0) throwBall(h.id);
       } else events.choose(h.id, false);
     }
   }
@@ -540,11 +672,12 @@ export function createView(canvas, events) {
   orbit.addEventListener('start', () => {
     if (cinema) cameraMode(0);
   });
-  function cameraMode(v) {
-    cinema = v;
-    focus = -1;
+  function cameraMode(v, hero = -1) {
+    cinema = v === 3 && !actors[hero] ? 0 : v;
+    focus = cinema === 3 ? hero : -1;
+    nextPortrait = 0;
     focusClock = 0;
-    events.camera(v);
+    events.camera(cinema);
   }
   const missile = new T.Mesh(
     new T.SphereGeometry(0.094, 16, 12),
@@ -553,13 +686,35 @@ export function createView(canvas, events) {
   missile.visible = false;
   missile.castShadow = true;
   world.add(missile);
+
   function throwBall(i) {
-    if (s.items[i]?.type !== 0) return;
+    if (s.items[i]?.type !== 0 || thrown) return;
     const ids = s.items.map((q, j) => (q.type === 0 && j !== i ? j : -1)).filter((j) => j >= 0);
     const target = ids[Math.floor(Math.random() * ids.length)] ?? i;
-    thrown = { start: time, from: center(i), i: target };
-    missile.visible = true;
+    thrown = { start: time, source: i, i: target };
   }
+  function play() {
+    if (thrown && actors[thrown.source] && actors[thrown.i]) {
+      const { source, i, start } = thrown;
+      const t = clamp((time - start - 0.26) / 0.83, 0, 1);
+      if (!thrown.from || t === 0) {
+        const arm = actors[source].base.getObjectByName('arm1');
+        const high = s.items[source].arm === 2;
+        thrown.from = arm ? arm.localToWorld(point(0.535, high ? 0.52 : 0.255, 0.12)) : center(source);
+      }
+      missile.visible = true;
+      missile.position.lerpVectors(thrown.from, center(i), t);
+      missile.position.y += 6.7 * t * (1 - t);
+      if (t >= 1) {
+        toys.burst(missile.position, time);
+        motion.react('scare', missile.position.x * 100, missile.position.z * 100);
+        thrown = null;
+        missile.visible = false;
+      }
+    }
+    toys.step(time);
+  }
+
   function animate(now) {
     if (!s || document.hidden) return;
     const delta = now - last;
@@ -569,19 +724,20 @@ export function createView(canvas, events) {
       step = paused ? 0 : dt;
     time += step;
     pose(step);
-    orbit.autoRotate = cinema === 1;
+    orbit.autoRotate = cinema === 1 && !paused;
     orbit.autoRotateSpeed = 0.66;
-    if (cinema === 2) {
-      focusClock -= dt;
-      if (focusClock < 0) {
-        const ids = actors.map((a, i) => (s.items[i].type < 3 ? i : -1)).filter((i) => i >= 0);
+    if (cinema === 2 || cinema === 3) {
+      focusClock -= step;
+      if (cinema === 2 && (focusClock < 0 || focus < 0)) {
+        const ids = actors.map((a, i) => (s.items[i].type < 4 ? i : -1)).filter((i) => i >= 0);
         if (!ids.length) cameraMode(1);
         else focus = ids[(ids.indexOf(focus) + 1) % ids.length];
         focusClock = 9;
       }
       if (focus >= 0 && actors[focus]) {
         const dest = center(focus),
-          dir = point(Math.sin(time * 0.25) * 0.43, 0.21, 1).normalize();
+          dir =
+            cinema === 3 ? followPortrait(focus) : point(Math.sin(time * 0.25) * 0.43, 0.21, 1).normalize();
         const ease = 1 - Math.exp(-dt * 2.1);
         orbit.target.lerp(dest, ease);
         cam.position.lerp(
@@ -595,29 +751,28 @@ export function createView(canvas, events) {
     orbit.target.y = clamp(orbit.target.y, 0.18, s.height);
     orbit.update(dt);
     cam.position.y = Math.max(cam.position.y, under(cam.position) + 0.29);
-    if (thrown && actors[thrown.i]) {
-      const t = clamp((time - thrown.start) / 0.8, 0, 1);
-      missile.position.lerpVectors(thrown.from, center(thrown.i), t);
-      missile.position.y += 6.7 * t * (1 - t);
-      if (t >= 1) {
-        thrown = null;
-        missile.visible = false;
-      }
-    }
+    play();
     land.tick(cam, time);
     snow(s, step, time, quality);
     renderer.render(world, cam);
+    if (!stampTime) stampTime = now;
+    frames++;
+    if (now - stampTime >= 650) {
+      events.stats(Math.round((1000 * frames) / (now - stampTime)), renderer.info.render.triangles);
+      frames = 0;
+      stampTime = now;
+    }
   }
   renderer.setAnimationLoop(animate);
   function shot(type = 'image/png', size = 0) {
-    const old = [outline.visible, gizmo.getHelper().visible, brush.visible];
-    outline.visible = gizmo.getHelper().visible = brush.visible = false;
+    const old = [outline.visible, gizmo.getHelper().visible, brush.visible, toys.grid.visible];
+    outline.visible = gizmo.getHelper().visible = brush.visible = toys.grid.visible = false;
     renderer.render(world, cam);
     const output = document.createElement('canvas');
     output.width = size || canvas.width;
     output.height = Math.round((output.width * canvas.height) / canvas.width);
     output.getContext('2d').drawImage(canvas, 0, 0, output.width, output.height);
-    [outline.visible, gizmo.getHelper().visible, brush.visible] = old;
+    [outline.visible, gizmo.getHelper().visible, brush.visible, toys.grid.visible] = old;
     return output.toDataURL(type, 0.93);
   }
   return {
@@ -628,7 +783,21 @@ export function createView(canvas, events) {
     reset,
     shot,
     cameraMode,
+    remember,
+    recall,
+    overhead,
+    trait(i) {
+      return motion.poses[i]?.trait || '';
+    },
+    bait() {
+      bait = !bait;
+      events.bait(bait);
+      return bait;
+    },
     watch(on) {
+      clearGame();
+      events.bait(false);
+      toys.grid.visible = snapping && !on;
       watch = on;
       select(-1);
       cameraMode(0);

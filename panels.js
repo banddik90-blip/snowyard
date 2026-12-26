@@ -53,9 +53,13 @@ const Panels = (() => {
      range('relief', 'Высота холмов', '%') +
      range('sparkle', 'Искры на снегу', '%') +
      list('trails', s, 'Следы', ['Нет', 'Есть']) +
-     range('speed', 'Темп прогулок', '%'),
+     range('speed', 'Темп прогулок', '%') +
+     list('social', s, 'Общение', ['Поодиночке', 'Здороваются']),
    () =>
      list('bg', s, 'Время', ['Сумерки', 'Утро', 'Сияние']) +
+     list('cycle', s, 'Смена суток', ['Фиксировано', 'За 3 минуты']) +
+     list('twinkle', s, 'Звёзды', ['Нет', 'Мерцают']) +
+     row('rays', 'Лучи утром', s.rays, 0, 100, '%', true) +
      list('sky', s, 'Горизонт', ['Панорама', 'Голубой', 'Закат', 'Ночное небо']) +
      list('light', s, 'Яркость', ['Ночь', 'Темнее', 'Обычная', 'Ярче', 'Солнечно']) +
      list('tint', s, 'Оттенок', ['Естественный', 'Янтарный', 'Тёплый', 'Розовый', 'Ледяной', 'Лавандовый']) +
@@ -82,7 +86,7 @@ const Panels = (() => {
     sy: 'Высота Y',
     sz: 'Глубина Z',
   };
-  function inspector(s, q, mode, page, lock) {
+  function inspector(s, q, mode, page, lock, trait, canPaste) {
     const { top, dress } = UI.editor(q, page);
     const tools = [
       ['direct', 'Вид'],
@@ -111,7 +115,21 @@ const Panels = (() => {
         : '';
     let body;
     if (mode === 'direct')
-      body = dress + walk + row('size', 'Общий размер', q.sx, 35, 220, '%') + meter('yaw');
+      body =
+        (q.type < 4
+          ? '<label class="resident"><input id="residentName" maxlength="32" aria-label="Имя жителя" placeholder="Дать имя"><span>' +
+            trait +
+            '</span></label>'
+          : '') +
+        dress +
+        (q.type === 0
+          ? '<div class="outfit"><button data-do="copyDress" class="slim">Копировать наряд</button><button data-do="pasteDress" class="slim" ' +
+            (canPaste ? '' : 'disabled') +
+            '>Примерить</button></div>'
+          : '') +
+        walk +
+        row('size', 'Общий размер', q.sx, 35, 220, '%') +
+        meter('yaw');
     if (mode === 'translate')
       body =
         meter('x') +
@@ -149,9 +167,10 @@ const Panels = (() => {
     );
   }
   function catalog(s) {
+    const safe = (t) => t.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
     return `<div class="row"><h2>В моём дворе · ${s.items.length}</h2>${btn('close', 'close', 'Закрыть', 'quiet')}</div>
  <input type="search" id="filter" placeholder="Найти предмет" aria-label="Поиск по двору">
- <div class="objectsList">${s.items.map((q, i) => `<div class="objectRow" data-name="${Yard.types[q.type].toLowerCase()}"><button data-object="${i}">${Art.svg(q, q.type === 0 ? 'avatar' : 'full')} ${Yard.types[q.type]} ${i + 1}</button><button data-dup="${i}" aria-label="Копия ${i + 1}">${icon('copy')}</button><button data-cut="${i}" aria-label="Убрать ${i + 1}">${icon('trash')}</button></div>`).join('') || '<p>Пока пусто. Выбери персонажа или декор внизу.</p>'}</div>`;
+ <div class="objectsList">${s.items.map((q, i) => `<div class="objectRow" data-name="${Yard.types[q.type].toLowerCase()}"><button data-object="${i}">${Art.svg(q, q.type === 0 ? 'avatar' : 'full')} ${safe(q.label) || Yard.types[q.type]} ${i + 1}</button><button data-dup="${i}" aria-label="Копия ${i + 1}">${icon('copy')}</button><button data-cut="${i}" aria-label="Убрать ${i + 1}">${icon('trash')}</button></div>`).join('') || '<p>Пока пусто. Выбери персонажа или декор внизу.</p>'}</div>`;
   }
   return { catalog, environment, inspector };
 })();

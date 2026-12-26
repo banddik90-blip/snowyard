@@ -1,5 +1,9 @@
 const UI = (() => {
   const paths = {
+    skip: '<path d="M5 5l11 7-11 7zM19 5v14"/>',
+    views: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16M15 4v16M3 10h18M3 15h18"/>',
+    carrot:
+      '<path d="M3 21C4 16 7 9 10 8c3-2 8 3 6 6-1 3-8 6-13 7ZM14 8l2-6m0 7 5-6m-4 8 5-2M7 12l2 2m1 4-1-1"/>',
     sliders:
       '<path d="M3 6h5m5 0h8M3 18h10m5 0h3"/><circle cx="10.5" cy="6" r="2.6"/><circle cx="15.5" cy="18" r="2.6"/>',
     layers: '<path d="M2 7l10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5"/>',
@@ -79,6 +83,38 @@ const UI = (() => {
     [4, 10, 5, 6, 7, 9, 8].map((t) => Yard.item(t, 0, 0)),
   ];
   const presets = ['Помпон', 'Денди', 'Весельчак', 'Ведёрко', 'Морозко', 'Снежок'];
+  const groups = ['Классика', 'Спорт', 'Праздник', 'Клуб', 'Сказка'];
+  // Six curated looks per collection. A look remains editable after placement.
+  const looks = [
+    ['Лыжник', 4, 0, 1, 1, 1, 2],
+    ['Хоккеист', 0, 4, 0, 0, 4, 2],
+    ['Чемпион', 3, 1, 2, 2, 3, 5],
+    ['Альпинист', 6, 0, 3, 0, 2, 2],
+    ['Слалом', 5, 1, 0, 1, 5, 2],
+    ['Тренер', 1, 5, 1, 3, 0, 3],
+    ['Санта', 0, 3, 0, 2, 0, 3],
+    ['Хлопушка', 3, 3, 1, 1, 5, 5],
+    ['Звёздочка', 2, 0, 2, 2, 4, 5],
+    ['Сюрприз', 4, 4, 3, 0, 0, 1],
+    ['Конфетти', 5, 2, 1, 2, 2, 5],
+    ['Мандарин', 3, 0, 0, 1, 3, 1],
+    ['Профессор', 6, 2, 0, 3, 6, 1],
+    ['Диджей', 1, 1, 1, 2, 6, 4],
+    ['Артист', 5, 5, 2, 0, 0, 3],
+    ['Ведущий', 4, 2, 1, 2, 6, 4],
+    ['Поэт', 2, 1, 3, 3, 6, 1],
+    ['Дирижёр', 0, 2, 2, 1, 6, 3],
+    ['Чародей', 2, 3, 0, 1, 2, 3],
+    ['Полюс', 4, 5, 3, 2, 0, 5],
+    ['Эльф', 1, 3, 1, 0, 1, 1],
+    ['Рыцарь', 6, 4, 2, 3, 6, 5],
+    ['Снежинка', 1, 0, 0, 2, 5, 5],
+    ['Капитан', 0, 4, 0, 1, 1, 3],
+  ];
+  for (const [name, color, hat, face, arm, wool, extra] of looks) {
+    presets.push(name);
+    preset.push({ ...Yard.item(0, 0, 0, 100, color, hat, face, arm, 0, wool), extra });
+  }
   const dock = [
     Art.svg(preset[0], 'avatar'),
     Art.svg(options[1][1]),
@@ -116,7 +152,8 @@ const UI = (() => {
     );
   }
   function editor(q, page) {
-    const parts = ['Шапка', 'Шарф', 'Лицо', 'Руки'];
+    const parts = ['Шапка', 'Шарф', 'Лицо', 'Руки', 'Детали'];
+    const detail = ['Без деталей', 'Круглые очки', 'Маска лыжника', 'Усы', 'Гарнитура', 'Брошь'];
     const choice = !q.type
       ? `<div class="sections">${parts.map((n, i) => `<button data-part="${i}" aria-pressed="${page === i}">${n}</button>`).join('')}</div>` +
         [
@@ -126,6 +163,7 @@ const UI = (() => {
           () => swatches(q, 'color'),
           () => optionsRow(q, 'face', Yard.faces, (i) => Art.svg({ ...q, face: i }, 'face')),
           () => optionsRow(q, 'arm', Yard.arms, (i) => Art.svg({ ...q, arm: i })),
+          () => optionsRow(q, 'extra', detail, (i) => detail[i]),
         ][page]()
       : [1, 2, 3, 4, 5].includes(q.type)
         ? swatches(q, 'color')
@@ -135,5 +173,5 @@ const UI = (() => {
     </div></div>`;
     return { top, dress: choice };
   }
-  return { icon, btn, options, dock, palette, editor };
+  return { icon, btn, groups, options, dock, palette, editor };
 })();

@@ -1016,3 +1016,121 @@ body.unsupported .edit {
   font-size: 21px;
   text-align: center;
 }
+
+#palette.hasTools:has(#group) {
+  width: min(940px, calc(100vw - 110px));
+}
+#palette.hasTools {
+  min-width: 548px;
+}
+#palette.hasTools > .strip {
+  max-width: 100%;
+  min-height: 97px;
+  align-items: center;
+}
+#palette .strip button {
+  font-size: 13px;
+}
+.paletteTools select,
+.resident input {
+  background: white;
+  border: 1px solid #d5e0f6;
+  padding: 7px;
+  color: #26457b;
+  border-radius: 11px;
+  font:
+    800 14px Nunito,
+    system-ui;
+}
+#nothing {
+  padding: 10px;
+  font-size: 15px;
+}
+.resident,
+.outfit,
+.bookmark {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  margin: 9px 0;
+}
+.resident input {
+  min-width: 0;
+  width: 58%;
+}
+.resident span {
+  font-size: 13px;
+  color: #375781;
+}
+.outfit button {
+  font-size: 13px;
+}
+.choices.extra {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+.choices.extra button {
+  font-size: 13px;
+  line-height: 1.15;
+  background: #edf3ff;
+}
+.choices.extra [aria-pressed='true'] {
+  background: #dfebff;
+}
+#editor .sections button {
+  font-size: 13px;
+}
+.bookmark b {
+  flex: 1;
+}
+#watchBar #hero {
+  max-width: 180px;
+}
+#watchBar [aria-pressed='true'] {
+  background: #ce6415;
+}
+.card {
+  margin-top: 10px;
+}
+#meter {
+  position: fixed;
+  left: var(--edge);
+  top: 94px;
+  pointer-events: none;
+  padding: 6px 12px;
+  border-radius: 14px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.watching.asleep #meter {
+  display: none;
+}
+.objectRow button:first-child {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+#brand {
+  pointer-events: auto;
+  background: none;
+  padding: 0;
+  max-width: 40vw;
+}
+#yardName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 5px 8px 9px 0;
+}
+#mascot {
+  flex: none;
+}
+#meter {
+  height: auto;
+  line-height: 1.35;
+}
+#editor .scrollers .outfit button:disabled {
+  opacity: 0.52;
+}

@@ -251,8 +251,20 @@ const Space = (() => {
       return false;
     return Math.hypot(q.x - other.x, q.z - other.z) < (radius(q) + radius(other)) * 100;
   }
-  function place(s, proposal, skip = -1, near = false) {
-    const q = fit(s, proposal);
+  function place(s, proposal, skip = -1, near = false, step = 1) {
+    function candidate(obj) {
+      if (step === 1) return fit(s, obj);
+      const fitted = fit(s, {
+        ...obj,
+        x: Math.round(obj.x / step) * step,
+        z: Math.round(obj.z / step) * step,
+      });
+      // The boundary can fall between grid lines. Move inwards before checking height.
+      fitted.x = Math.trunc(fitted.x / step) * step;
+      fitted.z = Math.trunc(fitted.z / step) * step;
+      return fit(s, fitted);
+    }
+    const q = candidate(proposal);
     const clear = (p) => !s.items.some((o, j) => j !== skip && conflict(p, o));
     if (clear(q)) return q;
     if (near) return null;
@@ -260,7 +272,7 @@ const Space = (() => {
     for (let i = 1; i < 960; i++) {
       const a = 2.39996 * i,
         r = Math.sqrt(i) * Math.max(s.width, s.depth) * 3.9;
-      const p = fit(s, { ...q, x: q.x + Math.cos(a) * r, z: q.z + Math.sin(a) * r });
+      const p = candidate({ ...q, x: q.x + Math.cos(a) * r, z: q.z + Math.sin(a) * r });
       if (clear(p)) return p;
     }
     return null;
@@ -290,8 +302,16 @@ const Space = (() => {
   }
   Object.assign(api, { bounds, ground, wrap, fit, place, arrange, conflict, radius, support });
   function walkers(s, snapshot = []) {
-    let seed = 42731;
+    // All distances here are in cm. Timers use the simulation clock, speed changes gait only.
+    let time = 0,
+      treat = null,
+      seed = 42731;
     const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+    const traits = [
+      { name: 'смелый', pace: 1.1, fear: 1.45, rest: 1.3, curiosity: 180 },
+      { name: 'спокойный', pace: 0.84, fear: 2, rest: 2.8, curiosity: 135 },
+      { name: 'любопытный', pace: 1, fear: 1.75, rest: 1, curiosity: 275 },
+    ];
     const poses = s.items.map((q, i) => ({
       x: q.x,
       z: q.z,
@@ -299,83 +319,334 @@ const Space = (() => {
       phase: 0,
       walking: 0,
       goal: null,
-      wait: i === 3 ? 0.85 : 2.5 + rand() * 3.8,
+      wait: rand() * 1.7,
+      mood: 'idle',
+      express: 0,
+      trait: q.type < 4 ? traits[i % 3].name : '',
     }));
-    const dynamic = s.items.map((q, i) => {
+    const bodies = s.items.map((q, i) => {
+      const p = poses[i],
+        trait = traits[i % 3];
+      const reach = 120 * q.walk;
+      const extent = Math.ceil(Math.hypot(sizes[q.type][0] * q.sx, sizes[q.type][2] * q.sz));
+      const lx = Math.max(0, s.width * 50 - extent),
+        lz = Math.max(0, s.depth * 50 - extent);
+      // Restore only feasible positions, accounting for edits to size, obstacles and neighbours.
       const prev = snapshot[i];
-      if (prev && q.walk && !s.items.some((o, j) => j !== i && conflict({ ...q, x: prev.x, z: prev.z }, o)))
-        Object.assign(poses[i], prev);
-      return { ...q, x: poses[i].x, z: poses[i].z };
+      if (
+        prev &&
+        q.walk &&
+        Math.hypot(prev.x - q.x, prev.z - q.z) <= reach &&
+        Math.abs(prev.x) <= lx &&
+        Math.abs(prev.z) <= lz &&
+        !poses.some(
+          (o, j) => j !== i && conflict({ ...q, x: prev.x, z: prev.z }, { ...s.items[j], x: o.x, z: o.z })
+        )
+      ) {
+        const { x, z, yaw, phase, walking, goal, wait } = prev;
+        Object.assign(p, { x, z, yaw, phase, walking, goal, wait });
+      }
+      return {
+        p,
+        q,
+        i,
+        trait,
+        reach,
+        lx,
+        lz,
+        r: radius(q) * 100,
+        top: q.lift + bounds(q).h * 100,
+        speed: [45, 68, 38, 0][q.type] * trait.pace,
+        bend: rand() * Math.PI * 2,
+        vx: 0,
+        vz: 0,
+        alarm: 0,
+        flee: 0,
+        greet: 0,
+        hello: 1 + rand() * 2,
+        escape: 0,
+        check: 0,
+        lastX: p.x,
+        lastZ: p.z,
+      };
     });
-    function tick(dt, selected = -1) {
-      const step = Math.min(0.09, dt) * s.speed * 0.01;
-      for (const [i, p] of poses.entries()) {
-        const q = s.items[i];
-        if (i === selected || !q.walk || !step) {
-          p.walking = 0;
-          continue;
+    const residents = bodies.filter((b) => b.q.type < 4);
+    const movers = residents.filter((b) => b.reach && b.speed);
+    function react(kind, x, z) {
+      if (kind === 'clear') {
+        treat = null;
+        for (const b of residents) {
+          b.alarm = b.greet = b.escape = 0;
+          b.p.mood = b.p.walking ? 'walk' : 'idle';
+          b.p.express = 0;
         }
-        const angle = Math.PI / 180;
-        function turn(deg) {
-          const delta = wrap(deg - p.yaw);
-          p.yaw = wrap(p.yaw + clamp(delta, -step * 128, step * 128));
-          return Math.abs(delta) < 28;
-        }
-        if (p.wait > 0) {
-          p.wait -= step;
-          p.walking = Math.max(0, p.walking - step * 6);
-          turn(q.yaw);
-          continue;
-        }
-        if (!p.goal) {
-          const a = rand() * Math.PI * 2;
-          const radius = (0.57 + rand() * 0.41) * q.walk * 120;
-          const reach = Math.ceil(
-            Math.hypot(...sizes[q.type].filter((_, j) => j !== 1)) * Math.max(q.sx, q.sz)
-          );
-          const lx = Math.max(0, s.width * 50 - reach),
-            lz = Math.max(0, s.depth * 50 - reach);
-          p.goal = {
-            x: clamp(q.x + Math.sin(a) * radius, -lx, lx),
-            z: clamp(q.z + Math.cos(a) * radius, -lz, lz),
-          };
-          if (Math.hypot(p.goal.x - q.x, p.goal.z - q.z) > q.walk * 120) {
-            p.goal = null;
-            p.wait = 2;
-            continue;
-          }
-        }
-        const dx = p.goal.x - p.x,
-          dz = p.goal.z - p.z,
-          dist = Math.hypot(dx, dz);
-        if (dist < 2) {
-          p.wait = 2 + rand() * 4;
-          p.goal = null;
-          continue;
-        }
-        if (!turn(Math.atan2(dx, dz) / angle)) {
-          p.walking = 0.12;
-          continue;
-        }
-        const length = Math.min(dist, step * 45);
-        const n = { ...q, x: p.x + (length * dx) / dist, z: p.z + (length * dz) / dist };
-        if (
-          dynamic.some((o, j) => j !== i && conflict(n, o)) ||
-          s.items.some((o, j) => j !== i && conflict(n, o))
-        ) {
-          p.goal = null;
-          p.wait = 0.9 + rand();
-          p.walking = 0;
-          continue;
-        }
-        p.x = n.x;
-        p.z = n.z;
-        dynamic[i] = n;
-        p.phase += (length * 0.113) / Math.max(0.5, q.sz * 0.01);
-        p.walking = Math.min(1, p.walking + step * 7);
+        return;
+      }
+      if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+      if (kind === 'treat') treat = { x, z, end: time + 12 };
+      if (kind !== 'scare') return;
+      for (const b of residents) {
+        const dx = b.p.x - x,
+          dz = b.p.z - z;
+        if (dx * dx + dz * dz > (210 + b.r) ** 2) continue;
+        b.flee = dx || dz ? Math.atan2(dx, dz) : (b.p.yaw + 135) * rad;
+        b.alarm = time + b.trait.fear;
+        b.greet = b.escape = b.check = b.p.wait = 0;
+        b.p.goal = null;
+        b.p.mood = 'scare';
+        b.p.express = 1;
       }
     }
-    return { poses, tick };
+
+    // Rebuild a sparse grid each step. Scan only neighbours in sight or in reach of a
+    // predicted collision. A short padding covers bodies crossing cells within this step.
+    const grid = new Map(),
+      near = [];
+    const cell = (x) => Math.floor(x / 180);
+    const largest = bodies.reduce((r, b) => Math.max(r, b.r), 0);
+    function index() {
+      for (const bucket of grid.values()) bucket.length = 0;
+      for (const b of bodies) {
+        const key = cell(b.p.x) + 64 * cell(b.p.z);
+        if (!grid.has(key)) grid.set(key, []);
+        grid.get(key).push(b);
+      }
+    }
+    function neighbours(b) {
+      const { x, z } = b.p;
+      const sight = b.r + largest + 245;
+      near.length = 0;
+      let friend = null,
+        gap = 220;
+      for (let j = cell(z - sight); j <= cell(z + sight); j++) {
+        for (let k = cell(x - sight); k <= cell(x + sight); k++) {
+          const bucket = grid.get(k + 64 * j);
+          if (!bucket) continue;
+          for (const o of bucket) {
+            if (o === b || o.q.lift >= b.top || b.q.lift >= o.top) continue;
+            const dx = o.p.x - x,
+              dz = o.p.z - z,
+              d2 = dx * dx + dz * dz,
+              r = b.r + o.r;
+            if (d2 < (r + 172) ** 2) near.push(o);
+            if (s.social !== 0 && o.q.type < 3 && d2 < (r + gap) ** 2) {
+              friend = o;
+              gap = Math.sqrt(d2) - r;
+            }
+          }
+        }
+      }
+      return { friend, gap };
+    }
+
+    // Evaluate a fan of short swept paths, including the neighbours' current velocities.
+    // Prefer continuing a turn over switching sides at each frame.
+    const offsets = [0, 25, -25, 52, -52, 85, -85, 125, -125, 180];
+    function steer(b, aim, ahead) {
+      const { p, q, reach, lx, lz } = b;
+      let best = Infinity,
+        heading = aim;
+      for (const angle of offsets) {
+        const a = aim + angle * rad,
+          dx = Math.sin(a) * ahead,
+          dz = Math.cos(a) * ahead;
+        const x = p.x + dx,
+          z = p.z + dz;
+        let cost = Math.abs(angle) / 95 + 0.36 * (1 - Math.cos(a - p.yaw * rad));
+        if (Math.abs(angle) / 95 >= best) break;
+        if ((x - q.x) ** 2 + (z - q.z) ** 2 > reach ** 2 || Math.abs(x) > lx || Math.abs(z) > lz) cost += 3;
+        for (const o of near) {
+          const rx = o.p.x - p.x,
+            rz = o.p.z - p.z,
+            r = b.r + o.r;
+          const vx = dx - 0.55 * o.vx,
+            vz = dz - 0.55 * o.vz;
+          const dot = rx * vx + rz * vz;
+          if (dot <= 0) continue;
+          const t = Math.min(1, dot / (vx * vx + vz * vz));
+          const d2 = (rx - t * vx) ** 2 + (rz - t * vz) ** 2;
+          const space = r + (o.q.type < 4 ? 18 : 8);
+          if (d2 < space * space) cost += (space - Math.sqrt(d2)) * (0.32 - 0.16 * t);
+          if (cost >= best) break;
+        }
+        if (cost < best) {
+          heading = a;
+          best = cost;
+        }
+      }
+      return heading;
+    }
+    // A hard swept check against live positions also protects selected and resting bodies.
+    function advance(b, dx, dz) {
+      const { p, q, reach, lx, lz } = b;
+      const x = p.x + dx,
+        z = p.z + dz;
+      if (
+        (x - q.x) ** 2 + (z - q.z) ** 2 > reach ** 2 ||
+        Math.abs(x) > Math.max(lx, Math.abs(p.x)) ||
+        Math.abs(z) > Math.max(lz, Math.abs(p.z))
+      )
+        return false;
+      for (const o of near) {
+        const rx = o.p.x - p.x,
+          rz = o.p.z - p.z;
+        const dot = rx * dx + rz * dz;
+        if (dot <= 0) continue;
+        const t = Math.min(1, dot / (dx * dx + dz * dz));
+        if ((rx - dx * t) ** 2 + (rz - dz * t) ** 2 < (b.r + o.r) ** 2) return false;
+      }
+      p.x = x;
+      p.z = z;
+      return true;
+    }
+
+    function turn(p, aim, limit) {
+      const delta = wrap(aim / rad - p.yaw);
+      p.yaw = wrap(p.yaw + clamp(delta, -limit, limit));
+      return Math.abs(delta);
+    }
+    function wander(b) {
+      const a = rand() * Math.PI * 2,
+        r = (0.53 + rand() * 0.42) * b.reach;
+      return {
+        x: clamp(b.q.x + Math.sin(a) * r, -b.lx, b.lx),
+        z: clamp(b.q.z + Math.cos(a) * r, -b.lz, b.lz),
+      };
+    }
+    function move(b, dt, wind) {
+      const { q, p, trait } = b;
+      const { friend, gap } = neighbours(b);
+      const scared = p.mood === 'scare',
+        hungry = p.mood === 'treat';
+      b.vx = b.vz = 0;
+      p.walking = Math.max(0, p.walking - dt * 5);
+      let aim,
+        dist = 100;
+      if (scared) {
+        aim = b.flee;
+      } else if (hungry) {
+        const dx = treat.x - p.x,
+          dz = treat.z - p.z;
+        aim = Math.atan2(dx, dz);
+        dist = Math.hypot(dx, dz) - b.r - 12;
+        // Settle at the edge if the carrot is beyond this resident's walking range.
+        const remaining = Math.hypot(treat.x - q.x, treat.z - q.z) - b.reach;
+        dist = Math.min(dist, Math.hypot(dx, dz) - remaining);
+        if (dist < 5) {
+          turn(p, aim, dt * 180);
+          b.check = 0;
+          return;
+        }
+      } else {
+        const facing = friend && Math.atan2(friend.p.x - p.x, friend.p.z - p.z);
+        if (friend && gap < 83 && time >= b.hello) {
+          b.greet = time + 1.15;
+          b.hello = time + 9 + rand() * 7;
+        }
+        if (friend && b.greet > time) {
+          p.mood = 'greet';
+          p.express = Math.max(0, Math.sin(((b.greet - time) / 1.15) * Math.PI));
+          turn(p, facing, dt * 165);
+          b.check = 0;
+          return;
+        }
+        if (p.wait > 0) {
+          p.wait -= dt;
+          b.check = 0;
+          return;
+        }
+        if (!p.goal) p.goal = wander(b);
+        const dx = p.goal.x - p.x,
+          dz = p.goal.z - p.z;
+        dist = Math.hypot(dx, dz);
+        if (dist < 8) {
+          p.wait = trait.rest * (0.6 + rand());
+          p.goal = null;
+          b.check = 0;
+          return;
+        }
+        aim = Math.atan2(dx, dz) + Math.sin(time * 1.45 + b.bend) * Math.min(0.42, dist / 170);
+        // Follow a neighbour for a few seconds, aiming slightly ahead to match its course.
+        if (friend && friend.i < b.i && (time + b.bend) % 14 < 7 && gap > 30) {
+          aim = Math.atan2(friend.p.x + friend.vx * 0.6 - p.x, friend.p.z + friend.vz * 0.6 - p.z);
+          dist = gap - 22;
+        }
+        p.mood = 'walk';
+      }
+      // A stalled walker backs out of a pocket before trying a new route.
+      b.check += dt;
+      if (b.check >= 1.55) {
+        if ((p.x - b.lastX) ** 2 + (p.z - b.lastZ) ** 2 < 9 && !scared) {
+          b.escape = time + 1.7;
+          b.exit = (p.yaw + 165) * rad;
+          p.goal = null;
+        }
+        b.lastX = p.x;
+        b.lastZ = p.z;
+        b.check = 0;
+      }
+      if (time < b.escape) {
+        aim = b.exit;
+        dist = 100;
+      }
+      const pace = b.speed * s.speed * 0.01 * (scared ? 1.85 : hungry ? 1.18 : 1);
+      const heading = steer(b, aim, Math.min(dist, 76, 35 + pace * 0.52));
+      // Commit to reversing out of a cul-de-sac. Otherwise the goal becomes attractive
+      // again as soon as the front wall slips out of the prediction horizon.
+      if (!scared && time >= b.escape && Math.cos(heading - aim) < -0.5) {
+        b.exit = heading;
+        b.escape = time + clamp(0.9 + 125 / pace, 2.2, 4.5);
+        b.check = 0;
+      }
+      const error = turn(p, heading, dt * (scared ? 335 : 145));
+      if (error > 80) return;
+      const dx = Math.sin(p.yaw * rad),
+        dz = Math.cos(p.yaw * rad);
+      const x = p.x * 0.01,
+        z = p.z * 0.01;
+      const rise = ground(s, x + dx * 0.5, z + dz * 0.5) - ground(s, x, z);
+      const factor = clamp(1 - rise * 1.8 + wind * dx, 0.57, 1.25);
+      const length = Math.min(dist, pace * factor * dt * Math.cos(error * rad));
+      if (!advance(b, dx * length, dz * length)) return;
+      b.vx = (dx * length) / dt;
+      b.vz = (dz * length) / dt;
+      p.phase += (length * 0.113) / Math.max(0.5, q.sz * 0.01);
+      p.walking = Math.min(1, p.walking + dt * 12);
+    }
+    function tick(dt, selected = -1) {
+      if (!Number.isFinite(dt) || dt <= 0) return;
+      for (let left = dt; left > 1e-9; left -= 0.06) {
+        const step = Math.min(left, 0.06);
+        time += step;
+        if (treat && time + 1e-9 >= treat.end) treat = null;
+        const wind = (s.wind + 0.29 * s.gust * Math.cos(time * 1.72)) * 0.0014;
+        if (movers.length) index();
+        for (const b of residents) {
+          const { p, q } = b;
+          if (selected === b.i) {
+            b.vx = b.vz = p.walking = p.express = 0;
+            p.mood = 'idle';
+            continue;
+          }
+          if (b.alarm > time) {
+            p.mood = 'scare';
+            p.express = Math.min(1, ((b.alarm - time) / b.trait.fear) * 1.6);
+          } else if (
+            treat &&
+            (treat.x - q.x) ** 2 + (treat.z - q.z) ** 2 <
+              (b.reach + b.trait.curiosity + (q.type === 1 ? 110 : 0)) ** 2
+          ) {
+            p.mood = 'treat';
+            p.express = Math.min(1, (treat.end - time) * 2);
+          } else {
+            p.mood = 'idle';
+            p.express = 0;
+          }
+          if (b.reach && b.speed) move(b, step, wind);
+        }
+      }
+    }
+    return { poses, tick, react };
   }
   api.walkers = walkers;
   return api;

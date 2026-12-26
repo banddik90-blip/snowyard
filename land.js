@@ -1,12 +1,13 @@
+import { skyline, grainMap, snowSurface, sparkles, treeline, seeded, blendColor } from './atmosphere.js';
 import * as T from './assets/three.js';
-import { group, ball, block, cyl, rod, pine, bake, dispose, highlights } from './sculpt.js';
-const TAU = Math.PI * 2;
-const shades = [0xf1f6ff, 0xd5f3ff, 0xacc7e0, 0x89c4d8, 0xe5d6e0, 0xb6c4ee, 0xc0dfce];
-const themes = [
-  [0xadbfff, 0xffddb5, 0xaec9ff, 0xe3edff],
-  [0xc5eaff, 0xffebc8, 0x9ddaff, 0xfffffb],
-  [0x6294ba, 0xb4e3ff, 0x36ffda, 0xa0e8ff],
-];
+import { group, ball, block, pine, bake, dispose, highlights } from './sculpt.js';
+const shades = [0xf1f6ff, 0xd5f3ff, 0xacc7e0, 0x82c4dc, 0xffc7dc, 0x87aef1, 0x9be5da];
+const palette = (...values) => values.map((x) => new T.Color(x));
+const fogColors = palette(0x9eb7f5, 0xb7e1ff, 0x548db1);
+const keyColors = palette(0xffddb5, 0xffebc8, 0xb4e3ff);
+const edgeColors = palette(0xaec9ff, 0x9ddaff, 0x36ffda);
+const ambientColors = palette(0xe3edff, 0xfffffb, 0xa0e8ff);
+const snowColors = palette(0xc5ceff, 0xfffbf7, 0xaedff5);
 function softSpot() {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
@@ -66,70 +67,8 @@ function cabin(p) {
   block(p, beam, 1.245, 4.986, -0.716, 0.592, 2.35, 0.719);
   block(p, snow, 1.245, 6.163, -0.716, 0.773, 0.179, 0.938, 0.075, 'snow');
 }
-function skyline(scene) {
-  const textures = Yard.backgrounds.map((name) => {
-    const t = new T.TextureLoader().load('assets/' + name + '.webp');
-    t.colorSpace = T.SRGBColorSpace;
-    t.wrapS = T.MirroredRepeatWrapping;
-    return t;
-  });
-  const material = new T.ShaderMaterial({
-    uniforms: {
-      image: { value: textures[0] },
-      choice: { value: 0 },
-      top: { value: new T.Color() },
-      horizon: { value: new T.Color() },
-    },
-    side: T.BackSide,
-    depthWrite: false,
-    vertexShader:
-      'varying vec3 dir; void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader: `uniform sampler2D image;uniform float choice;
-   uniform vec3 top,horizon;varying vec3 dir;
-   void main(){
-    vec3 n=normalize(dir);float u=atan(n.x,-n.z)/6.2831853;
-    float h=asin(n.y);float t=.544+1.94*h;
-    float coord=.177+.48*abs(fract(.27+4.*u)*2.-1.);
-    vec3 c=texture2D(image,vec2(coord,min(t,1.))).rgb;
-    float blend=smoothstep(.009,.026,u)+1.-smoothstep(-.074,-.04,u);
-    float high=smoothstep(.579,.691,t);
-    float tile=.42+.195*abs(fract(10.*u)*2.-1.);
-    vec3 polar=texture2D(image,vec2(.53+6.46*u,min(t,1.))).rgb;
-    vec3 outer=texture2D(image,vec2(tile,min(t,1.))).rgb;
-    c=mix(c,mix(polar,outer,blend),high);
-    c=mix(c,top,smoothstep(.88,1.09,t));
-    if(choice>0.5)c=mix(horizon,top,smoothstep(-.1,.55,h));
-    gl_FragColor=vec4(c,1.);
-    #include <colorspace_fragment>
-   }`,
-  });
-  const sky = new T.Mesh(new T.SphereGeometry(110, 72, 48), material);
-  sky.renderOrder = -5;
-  scene.add(sky);
-  return {
-    sky,
-    apply(s) {
-      const u = material.uniforms;
-      u.image.value = textures[s.bg];
-      u.choice.value = s.sky;
-      u.top.value.set([[0x08124b, 0x258ae4, 0x031735][s.bg], 0x143470, 0x784c8e, 0x020b24][s.sky]);
-      u.horizon.value.set([0xc3ceff, 0x94d8ff, 0xffbd9c, 0x19396a][s.sky]);
-    },
-  };
-}
 function forest(parent) {
-  const p = group(parent);
-  let r = 491;
-  const random = () => (r = (r * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 74; i++) {
-    const a = (TAU * (i + random())) / 74,
-      h = 1 + random() * 1.8;
-    if (a > 2.42 && a < 3.63) continue;
-    const tree = group(p, (31 + random() * 6) * Math.sin(a), -0.31, (30 + random() * 7) * Math.cos(a));
-    tree.scale.set(h * 0.81, h, h * 0.81);
-    pine(tree, false, 0, 'far');
-  }
-  bake(p, false);
+  const p = treeline(parent);
   const house = group(parent, 8.17, -0.21, -10.93);
   house.rotation.y = -0.52;
   house.scale.setScalar(1.09);
@@ -168,7 +107,21 @@ function forest(parent) {
   for (const x of [-1.29, 1.29]) halo(x, 1.58, 2.24, 2.6, 0xff8420);
   halo(0, 3.59, 2.22, 2.4, 0xff9421);
   for (let j = 0; j <= 16; j++) halo((j - 8) * 0.349, 5.188 - Math.abs(j - 8) * 0.345, 2.48, 0.53, 0xff9736);
-  return { house, spruce, lights, trees: p };
+  for (const d of [-1, 1]) for (const z of [-0.963, 0.963]) halo(d * 2.52, 1.66, z, 2.1, 0xffa338);
+  const smoke = [];
+  for (let i = 0; i < 18; i++) {
+    const puff = new T.Sprite(
+      new T.SpriteMaterial({
+        map: spot,
+        color: 0xfff4ea,
+        depthWrite: false,
+        transparent: true,
+      })
+    );
+    house.add(puff);
+    smoke.push(puff);
+  }
+  return { house, spruce, lights, smoke, trees: p };
 }
 function rail(parent, length) {
   const p = group(parent);
@@ -213,7 +166,10 @@ function environment() {
 export function landscape(scene, renderer) {
   scene.environment = environment();
   scene.environmentIntensity = 0.38;
-  const sky = skyline(scene);
+  const grain = grainMap();
+  const sky = skyline(scene, grain);
+  const snow = snowSurface(grain);
+  scene.fog = new T.FogExp2(0x9eb7f5, 0.017);
   const hemi = new T.HemisphereLight(0xfffaff, 0xaec3ff, 1.58),
     sun = new T.DirectionalLight(0xffeff2, 2.22),
     rim = new T.DirectionalLight(0x9fd9ff, 2);
@@ -229,77 +185,92 @@ export function landscape(scene, renderer) {
   sun.shadow.radius = 3;
   const grove = group(scene),
     back = forest(grove);
-  const floor = new T.Mesh(
-    new T.PlaneGeometry(72, 72, 174, 174).rotateX(-Math.PI / 2),
-    new T.MeshStandardMaterial({ roughness: 0.71, metalness: 0.032, vertexColors: true })
-  );
+  const floor = new T.Mesh(new T.PlaneGeometry(104, 104, 250, 250).rotateX(-Math.PI / 2), snow.material);
   floor.receiveShadow = true;
   scene.add(floor);
   const pos = floor.geometry.attributes.position,
     tints = new T.BufferAttribute(new Float32Array(pos.count * 3), 3);
   floor.geometry.setAttribute('color', tints);
-  const sparklePos = new T.BufferAttribute(new Float32Array(2200 * 3), 3);
-  const stars = new T.Points(
-    new T.BufferGeometry().setAttribute('position', sparklePos),
-    new T.PointsMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.81,
-      depthWrite: false,
-      size: 0.028,
-      map: spot,
-      blending: T.AdditiveBlending,
-    })
-  );
-  scene.add(stars);
+  const { stars, pos: sparklePos, u: twinkles } = sparkles(scene);
   const rails = group(scene);
-  let state, signature;
+  let state,
+    signature,
+    lastTime = 0,
+    cycleStart = 0,
+    cycling = false;
+  const weights = new T.Vector3(),
+    v = new T.Vector3();
+  function lighting(s, time) {
+    if (cycling) {
+      const phase = (3 + s.bg - (((time - cycleStart) / 60) % 3)) % 3;
+      const i = Math.floor(phase),
+        t = T.MathUtils.smoothstep(phase - i, 0.1, 0.9);
+      weights
+        .set(0, 0, 0)
+        .setComponent(i, 1 - t)
+        .setComponent((i + 1) % 3, t);
+    } else weights.set(0, 0, 0).setComponent(s.bg, 1);
+    const { x, y, z } = weights;
+    blendColor(scene.fog.color, fogColors, weights);
+    scene.fog.density = 0.004 + s.fog * 0.00059;
+    blendColor(hemi.color, ambientColors, weights);
+    hemi.intensity = (1.57 * x + 1.89 * y + 1.38 * z) * (0.63 + s.light * 0.183);
+    if (s.tint) sun.color.set([0, 0xffbb88, 0xffe6aa, 0xfcb6ee, 0x95e6ff, 0xbfbaff][s.tint]);
+    else blendColor(sun.color, keyColors, weights);
+    sun.intensity = (2.12 * x + 2.42 * y + 1.58 * z) * (0.42 + s.light * 0.29);
+    blendColor(rim.color, edgeColors, weights);
+    rim.intensity = 1 + s.shimmer * 0.022;
+    blendColor(snow.u.shade.value, snowColors, weights);
+  }
   function apply(s) {
     state = s;
-    sky.apply(s);
-    const [fog, key, edge, ambient] = themes[s.bg];
-    scene.fog = new T.FogExp2(fog, 0.004 + s.fog * 0.00059);
+    if (Boolean(s.cycle) !== cycling) {
+      cycling = Boolean(s.cycle);
+      cycleStart = lastTime;
+    }
+    lighting(s, lastTime);
     highlights(s.shimmer);
-    for (const light of back.lights) light.material.opacity = s.glow * 0.011;
-    hemi.color.set(ambient);
-    hemi.intensity = [1.57, 1.89, 1.38][s.bg] * (0.63 + s.light * 0.183);
-    sun.color.set(s.tint ? [0, 0xffbb88, 0xffe6aa, 0xfcb6ee, 0x95e6ff, 0xbfbaff][s.tint] : key);
-    sun.intensity = [2.12, 2.42, 1.58][s.bg] * (0.42 + s.light * 0.29);
-    rim.color.set(edge);
-    rim.intensity = 1 + s.shimmer * 0.022;
+    snow.u.kind.value = s.ground;
+    snow.u.wet.value = s.ground === 3 || s.ground === 5 ? 1 : 0;
+    floor.material.color.set(shades[s.ground]);
+    floor.material.envMapIntensity = 0.26 + snow.u.wet.value * 0.82;
     floor.material.roughness = [0.71, 0.62, 0.9, 0.13, 0.61, 0.28, 0.84][s.ground];
     floor.material.metalness = [0.016, 0.031, 0.01, 0.16, 0.022, 0.12, 0.021][s.ground];
-    const k = [s.landX, s.landZ, s.relief, s.ground, s.depth, s.width, s.bg].join();
+    const k = [s.landX, s.landZ, s.relief, s.depth, s.width].join();
     if (signature === k) return;
     signature = k;
-    const color = new T.Color(shades[s.ground]);
-    if (s.bg === 0) color.multiply(new T.Color(0xc5ceff));
+    const rand = seeded(415);
+    // Concentrate the vertex grid in the playable area for accurate foot contact.
+    function spacing(i) {
+      const u = (i - 125) / 125;
+      return u * (20 + 32 * u ** 6);
+    }
     for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i),
-        z = pos.getZ(i),
-        h = Space.ground(s, x, z);
-      const f = T.MathUtils.smoothstep(
-        Math.max(Math.abs(x) - s.width * 0.5, Math.abs(z) - s.depth * 0.5),
-        0,
-        5
-      );
-      const texture =
-        Math.sin(x * 2 + Math.cos(z * 5)) * 0.026 +
-        Math.sin(z * 1.87 + x * 0.8) * 0.026 +
-        Math.random() * 0.031;
-      const c = color.clone().multiplyScalar(0.92 + texture - 0.11 * f);
-      tints.setXYZ(i, c.r, c.g, c.b);
-      pos.setY(
+      const x = spacing(i % 251),
+        z = spacing(Math.floor(i / 251));
+      const d = Math.max(Math.abs(x) - s.width * 0.5, Math.abs(z) - s.depth * 0.5);
+      const f = T.MathUtils.smoothstep(d, 0.45, 5);
+      const wave =
+        0.55 * Math.sin(x * 1.12 + z * 0.44) +
+        0.3 * Math.sin(z * 1.6 - x * 0.6) +
+        0.15 * Math.sin(z * 2.67 + x * 2.12);
+      const bank = Math.exp(-((d - 2.42) ** 2) * 0.53) * (0.44 + 0.26 * wave);
+      const outer = 0.38 * Math.sin(x * 0.71 + z * 0.61) + Math.sin(z * 0.81) * 0.24 - 0.24;
+      const tint = 0.959 + 0.041 * wave - 0.15 * f + rand() * 0.023;
+      tints.setXYZ(i, tint * (1 - f * 0.1), tint, tint + 0.082 * f);
+      pos.setXYZ(
         i,
-        h * (1 - f) + f * (0.18 * Math.sin(x * 0.71 + z * 0.61) + Math.sin(z * 0.81) * 0.22 - 0.26)
+        x,
+        Space.ground(s, x, z) * (1 - f) + f * outer + bank * T.MathUtils.smoothstep(d, 0.45, 1.86),
+        z
       );
     }
     pos.needsUpdate = tints.needsUpdate = true;
     floor.geometry.computeVertexNormals();
     floor.geometry.computeBoundingSphere();
     for (let i = 0; i < sparklePos.count; i++) {
-      const x = (Math.random() - 0.5) * s.width,
-        z = (Math.random() - 0.5) * s.depth;
+      const x = (rand() - 0.5) * s.width,
+        z = (rand() - 0.5) * s.depth;
       sparklePos.setXYZ(i, x, Space.ground(s, x, z) + 0.011, z);
     }
     sparklePos.needsUpdate = true;
@@ -324,21 +295,82 @@ export function landscape(scene, renderer) {
         m.geometry.computeBoundingSphere();
       }
     }
+    // The highest parts of the perimeter gain exposed stones with a snow cap.
+    // These are scenery outside the editable boundary, rebuilt with the terrain.
+    if (s.relief > 10 && (s.landX || s.landZ)) {
+      const stones = group(rails);
+      const points = [
+        [1, 0],
+        [-1, 0],
+        [0, -1],
+        [-0.46, 1],
+        [1, 0.74],
+        [-1, 0.74],
+        [1, -0.74],
+        [-1, -0.74],
+        [-0.66, -1],
+        [0.66, 1],
+      ];
+      for (const [u, w] of points) {
+        const x = u * (s.width * 0.5 + 1.11),
+          z = w * (s.depth * 0.5 + 1.11);
+        const y = Space.ground(s, x, z);
+        if (y < s.relief * 0.005) continue;
+        for (let i = 0; i < 4; i++) {
+          const a = i * 2.39,
+            b = x + 0.44 * Math.sin(a),
+            c = z + 0.44 * Math.cos(a);
+          const r = 0.26 + rand() * 0.32;
+          ball(stones, 0x596687, b, y + 0.06, c, r, 0.75 * r, r * 0.83, 'soft', 9);
+          ball(stones, 0xf4f8ff, b, y + 0.49 * r + 0.06, c, r * 0.93, r * 0.43, r * 0.79, 'snow', 10);
+        }
+      }
+      if (stones.children.length) bake(stones, false);
+    }
     back.house.position.set(s.width * 0.5 + 2.55, -0.17, -s.depth * 0.5 - 9.39);
     grove.scale.set(1, 1, 1);
     back.spruce.scale.set(Math.max(1, s.width / 13), 1, Math.max(1, s.depth / 11));
   }
   function tick(cam, time) {
-    sky.sky.position.copy(cam.position);
-    back.house.visible = cam.position.dot(back.house.position) < back.house.position.lengthSq() * 0.78;
+    lastTime = time;
+    const s = state;
+    if (cycling) lighting(s, time);
+    sky(cam, time, s, weights);
+    const eye = cam.position;
+    back.house.visible = eye.dot(back.house.position) < back.house.position.lengthSq() * 0.78;
     for (const tree of back.spruce.children) {
-      const pos = tree.getWorldPosition(new T.Vector3());
-      tree.visible = cam.position.dot(pos) < pos.lengthSq() * 0.82;
+      tree.getWorldPosition(v);
+      tree.visible = eye.dot(v) < v.lengthSq() * 0.82;
     }
-    back.trees.scale.setScalar(Math.max(1, (cam.position.length() + 7) / 29));
-    stars.geometry.setDrawRange(0, Math.floor(state.sparkle * 21));
-    stars.material.opacity = 0.61 + 0.3 * Math.sin(time * 1.9);
-    for (const b of rails.children) b.visible = cam.position.dot(b.position) < b.position.lengthSq();
+    back.trees.scale.setScalar(Math.max(1, (eye.length() + 5) / 27));
+    stars.geometry.setDrawRange(0, Math.floor(s.sparkle * 21));
+    twinkles.clock.value = time;
+    twinkles.glint.value = s.twinkle ?? 1;
+    twinkles.pixel.value = renderer.getPixelRatio();
+    for (const b of rails.children)
+      b.visible = b.position.lengthSq() === 0 || eye.dot(b.position) < b.position.lengthSq();
+    const glow = s.glow * 0.01 * (1 - 0.42 * weights.y);
+    const flicker = 0.95 + 0.047 * Math.sin(time * 2.1) + 0.031 * Math.sin(time * 3.71);
+    for (let i = 0; i < back.lights.length; i++) {
+      const bulb = i >= 3 && i < 20;
+      back.lights[i].material.opacity =
+        glow * (bulb ? 0.86 + 0.34 * Math.sin(time * 1.96 - i * 0.84) : flicker);
+    }
+    const hp = back.house.position;
+    snow.u.lamp.value.set(hp.x, hp.z, back.house.visible ? glow * flicker : 0);
+    for (let i = 0; i < back.smoke.length; i++) {
+      const puff = back.smoke[i];
+      const a = (i / back.smoke.length + time * 0.204) % 1;
+      const drift = (s.wind * 0.047 + 0.37 * Math.sin(time * 0.67 - a * 3) * s.gust * 0.01) * a ** 1.54;
+      const r = 0.46 + a * 1.86;
+      puff.scale.set(r, r * 1.06, 1);
+      puff.position.set(
+        1.245 + drift * 0.869 + 0.24 * a * Math.sin(time * 1.1 + a * 8),
+        6.29 + a * 3.94,
+        -0.716 - drift * 0.497 + 0.139 * Math.sin(time + 0.5 * a) * a
+      );
+      puff.material.opacity = 0.275 * (1 - a) ** 1.17 * T.MathUtils.smoothstep(a, 0, 0.094);
+    }
   }
   return { floor, apply, tick };
 }

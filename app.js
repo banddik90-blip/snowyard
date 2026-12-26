@@ -36,7 +36,13 @@ import { createView } from './view.js';
     part = 0,
     past = [],
     future = [];
-  let toastTimer, sleepTimer, draft;
+  let wallLocked = false;
+  let toastTimer,
+    sleepTimer,
+    draft,
+    wardrobe = null,
+    snapping = false,
+    startSize = 100;
 
   dock.innerHTML = UI.dock;
   $('#mascot').innerHTML = Art.svg({ ...item(0), face: 2 }, 'avatar');
@@ -55,8 +61,8 @@ import { createView } from './view.js';
       const migrate = !localStorage.getItem(savedKey);
       const entries = Object.entries(
         JSON.parse(localStorage.getItem(migrate ? 'snowyard:gallery:1' : savedKey) || '{}')
-      ).map(([id, v]) => [id, Space.upgrade(v)]);
-      saved = Object.fromEntries(entries.filter(([k, v]) => /^[a-z0-9-]{6,64}$/.test(k) && Space.valid(v)));
+      ).map(([id, v]) => [id, Studio.upgrade(v)]);
+      saved = Object.fromEntries(entries.filter(([k, v]) => /^[a-z0-9-]{6,64}$/.test(k) && Studio.valid(v)));
       active = localStorage.getItem(migrate ? 'snowyard:last:1' : currentKey);
     } catch {
       disk = false;
@@ -112,6 +118,7 @@ import { createView } from './view.js';
   }
   function openScene(next, external = false) {
     shared = external;
+    grid(false);
     scene = Space.arrange(copy(next));
     past = [];
     future = [];
@@ -123,13 +130,14 @@ import { createView } from './view.js';
   }
   function start() {
     const wall = new URLSearchParams(location.search).has('wallpaper');
-    const incoming = Space.unpack(location.hash);
+    const incoming = Studio.unpack(location.hash);
     if (!active) {
       active = id();
-      saved[active] = Space.fresh();
+      saved[active] = Studio.fresh();
     }
     openScene(incoming || saved[active], !!incoming);
     if (location.hash && !incoming) toast('Ссылка повреждена. Открыт твой двор.');
+    wallLocked = wall;
     if (wall) {
       watch(true);
       document.body.classList.add('asleep');
@@ -149,6 +157,7 @@ import { createView } from './view.js';
       return;
     }
     const next = copy(value);
+    if (!shared) preview();
     next.name = titleFor(next.name);
     active = id();
     modal.close();
@@ -162,8 +171,14 @@ import { createView } from './view.js';
     brushMode = 'place',
     quantity = 1;
   const view = createView($('#canvas'), {
-    camera: (mode) => ($('#cameraPath').value = mode),
+    camera: (mode) => {
+      $('#cameraPath').value = mode;
+      $('#hero').hidden = mode !== 3;
+    },
+    stats: setMeter,
+    bait: (on) => $('[data-do=bait]').setAttribute('aria-pressed', on),
     choose,
+    inspect,
     modify,
     begin,
     commit,
@@ -173,8 +188,10 @@ import { createView } from './view.js';
     view.update(scene, reset);
     $('#frost').style.opacity = scene.frost / 100;
     $('#total').textContent = scene.items.length;
+    $('#yardName').textContent = scene.name === 'Мой дворик' ? 'Снежный двор' : scene.name;
   }
   function resetView() {
+    grid(false);
     view.reset();
   }
   function closeTools() {
@@ -199,8 +216,11 @@ import { createView } from './view.js';
     if (i <= 2) {
       const tools = document.createElement('div');
       tools.className = 'paletteTools';
-      tools.innerHTML = `<input type="search" id="search" placeholder="Поиск" aria-label="Поиск в каталоге"><button data-do="less" aria-label="Меньше">−</button><span id="quantity">${quantity}</span><button data-do="more" aria-label="Больше">+</button><button data-do="list">Во дворе</button>${i === 2 ? '<button data-do="brush" id="brushToggle">Кисть</button>' : ''}`;
+      tools.innerHTML = `<input type="search" id="search" placeholder="Поиск" aria-label="Поиск в каталоге"><select id="startSize" aria-label="Размер до добавления">${[50, 75, 100, 125, 150, 175, 200].map((n) => `<option value="${n}" ${n === startSize ? 'selected' : ''}>${n}%</option>`).join('')}</select>${i === 0 ? `<select id="group" aria-label="Коллекция"><option value="-1">Все образы</option>${UI.groups.map((n, j) => `<option value="${j}">${n}</option>`).join('')}</select>` : ''}<button data-do="less" aria-label="Меньше">−</button><span id="quantity">${quantity}</span><button data-do="more" aria-label="Больше">+</button><button data-do="list">Во дворе</button>${i === 2 ? '<button data-do="brush" id="brushToggle">Кисть</button>' : ''}`;
       palette.prepend(tools);
+      palette
+        .querySelector('.strip')
+        .insertAdjacentHTML('beforeend', '<span id="nothing" hidden>Ничего не найдено</span>');
       palette.classList.add('hasTools');
     } else palette.classList.remove('hasTools');
     palette.hidden = false;
@@ -223,7 +243,18 @@ import { createView } from './view.js';
     if (selection < 0 || !scene.items[selection]) return;
     editor.className = 'panel edit inspector';
     editor.classList.toggle('opposite', view.screen(selection).x < innerWidth * 0.5);
-    editor.innerHTML = Panels.inspector(scene, scene.items[selection], mode, part, linked);
+    editor.innerHTML = Panels.inspector(
+      scene,
+      scene.items[selection],
+      mode,
+      part,
+      linked,
+      view.trait(selection),
+      !!wardrobe
+    );
+    if ($('#residentName')) $('#residentName').value = scene.items[selection].label;
+    if (snapping)
+      editor.querySelectorAll('input[data-value=x],input[data-value=z]').forEach((n) => (n.step = 25));
     editor.hidden = false;
   }
   function side(html) {
@@ -263,13 +294,19 @@ import { createView } from './view.js';
     const orig = scene.items[i];
     if (!orig) return;
     begin();
+    snap(values);
     const k = Object.keys(values)[0];
     if (k === 'size' || (linked && ['sx', 'sy', 'sz'].includes(k))) {
       const base = draft.items[i],
         r = values[k] / base[k === 'size' ? 'sx' : k];
       values = { sx: base.sx * r, sy: base.sy * r, sz: base.sz * r };
     }
-    const q = Space.place(scene, { ...orig, ...values }, i, true);
+    const proposal = { ...orig, ...values };
+    if (snapping && ('x' in values || 'z' in values)) {
+      const fitted = Space.fit(scene, proposal);
+      for (const axis of ['x', 'z']) if (axis in values) proposal[axis] = Math.trunc(fitted[axis] / 25) * 25;
+    }
+    const q = Space.place(scene, proposal, i, true);
     if (q) {
       scene.items[i] = q;
       render();
@@ -286,12 +323,19 @@ import { createView } from './view.js';
     inspect();
   }
   function insert(q, strict = false) {
+    if (q.type === 3 && scene.items.filter((v) => v.type === 3).length >= 40) {
+      toast('Во дворе уже 40 снегирей');
+      return -1;
+    }
     if (!Space.hasRoom(scene, q.type)) {
       toast(q.type < 4 ? 'В этом дворе уже 300 обитателей' : 'В этом дворе уже 100 украшений');
       return -1;
     }
-    const fit = Space.place(scene, q, -1, strict);
-    if (!fit) return -1;
+    const fit = Space.place(scene, q, -1, strict, snapping ? 25 : 1);
+    if (!fit) {
+      if (!strict) toast('Нет свободного места для предмета');
+      return -1;
+    }
     scene.items.push(fit);
     return scene.items.length - 1;
   }
@@ -303,10 +347,9 @@ import { createView } from './view.js';
     for (let j = 0; j < (clone ? 1 : quantity); j++) {
       const q = clone
         ? { ...data, x: data.x + 60 }
-        : { ...Space.convert(data), x: Math.round(target.x * 100), z: Math.round(target.z * 100) };
+        : { ...Studio.convert(data), x: Math.round(target.x * 100), z: Math.round(target.z * 100) };
       const i = insert(q);
       if (i < 0) {
-        toast('Нет свободного места для предмета');
         break;
       }
       index = i;
@@ -318,7 +361,7 @@ import { createView } from './view.js';
   }
   function pick(j) {
     if (tab < 3) {
-      const data = UI.options[tab][j];
+      const data = { ...UI.options[tab][j], size: startSize };
       if (tab === 2 && $('#brushToggle')?.classList.contains('on')) {
         useBrush(data);
         return;
@@ -354,13 +397,13 @@ import { createView } from './view.js';
           r = i ? Math.random() * radius : 0,
           d = surface || floor;
         const q = {
-          ...Space.convert(paintType),
+          ...Studio.convert(paintType),
           x: Math.round((d.x + r * Math.sin(theta)) * 100),
           z: Math.round((d.z + r * Math.cos(theta)) * 100),
         };
         if (surface && hit >= 0) q.lift = Math.ceil(100 * (d.y - Space.ground(scene, d.x, d.z))) + 2;
         if (tool === 'draw') {
-          q.sx = q.sy = q.sz = 46 + Math.floor(Math.random() * 42);
+          q.sx = q.sy = q.sz = Math.round(paintType.size * (0.46 + Math.random() * 0.42));
           q.yaw = Math.round(Math.random() * 360 - 180);
         }
         if (insert(q, true) < 0 && tool === 'place') toast('Выбери свободное место');
@@ -411,17 +454,17 @@ import { createView } from './view.js';
   }
   function layout(i) {
     const before = copy(scene);
-    scene = Space.fresh(i === 3);
+    scene = Studio.fresh(i === 3);
     scene.name = before.name;
     if (i === 1) {
       Object.assign(scene, { landZ: 4, landX: 4, ground: 1, relief: 81, bg: 1, weather: 0 });
-      insert({ ...Space.convert(UI.options[2][4]), x: 144, z: 162, yaw: 25 });
-      insert({ ...Space.convert(UI.options[1][1]), x: 191, z: 32 });
+      insert({ ...Studio.convert(UI.options[2][4]), x: 144, z: 162, yaw: 25 });
+      insert({ ...Studio.convert(UI.options[1][1]), x: 191, z: 32 });
     } else if (i === 2) {
       Object.assign(scene, { bg: 2, width: 18, depth: 14, weather: 2, glow: 100 });
-      for (const x of [-616, 621]) insert({ ...Space.convert(UI.options[2][3]), x, z: -119 });
+      for (const x of [-616, 621]) insert({ ...Studio.convert(UI.options[2][3]), x, z: -119 });
       for (let j = 0; j < 4; j++)
-        insert({ ...Space.convert(UI.options[0][j + 2]), x: (j - 1.5) * 230, z: -178 });
+        insert({ ...Studio.convert(UI.options[0][j + 2]), x: (j - 1.5) * 230, z: -178 });
     }
     render(true);
     record(before);
@@ -438,9 +481,15 @@ import { createView } from './view.js';
       const o = el.nextElementSibling;
       if (o) o.textContent = el.value + o.dataset.unit;
     }
-    if (el.id === 'filter' || el.id === 'search') {
+    if (el.id === 'residentName' && selection >= 0) {
+      begin();
+      scene.items[selection].label = el.value;
+    }
+    if (el.id === 'startSize') startSize = +el.value;
+    if (el.id === 'search' || el.id === 'group') catalogFilters();
+    if (el.id === 'filter') {
       const search = el.value.toLowerCase().replaceAll('ё', 'е');
-      const els = document.querySelectorAll(el.id === 'search' ? '[data-pick]' : '.objectRow');
+      const els = document.querySelectorAll('.objectRow');
       els.forEach((b) => (b.hidden = !b.textContent.toLowerCase().replaceAll('ё', 'е').includes(search)));
     }
     if (el.id === 'linked') linked = el.checked;
@@ -450,14 +499,17 @@ import { createView } from './view.js';
     }
   });
   editor.addEventListener('change', commit);
-  $('#cameraPath').onchange = (e) => view.cameraMode(+e.target.value);
+  $('#cameraPath').onchange = () => view.cameraMode(+$('#cameraPath').value, +$('#hero').value);
+  $('#hero').onchange = $('#cameraPath').onchange;
   function quality() {
     const o = view.settings();
     popup(
       'Графика',
       `<label class="setting">Качество<select id="quality" aria-label="Качество"><option>Экономное</option><option>Обычное</option><option>Высокое</option></select></label>
-  <label class="setting">Частота кадров<select id="fps" aria-label="Частота кадров"><option value="30">30</option><option value="60">60</option><option value="144">144</option><option value="0">Без лимита</option></select></label><p>Обитатели · ${Space.count(scene)}/300. Декор · ${scene.items.length - Space.count(scene)}/100. В кадре около ${Math.round(o.triangles / 1000)} тыс. треугольников. Экономный режим отключает тени и снижает разрешение.</p>`
+  <label class="setting">Частота кадров<select id="fps" aria-label="Частота кадров"><option value="30">30</option><option value="60">60</option><option value="144">144</option><option value="0">Без лимита</option></select></label><p>Обитатели · ${Space.count(scene)}/300. Декор · ${scene.items.length - Space.count(scene)}/100. В кадре около ${Math.round(o.triangles / 1000)} тыс. треугольников. Экономный режим отключает тени и снижает разрешение.</p><label class="check"><input type="checkbox" id="showMeter"> Показывать FPS, объём загруженных ресурсов и нагрузку</label><button data-do="safe" class="slim wide">Перезапустить в экономном режиме</button>`
     );
+    $('#showMeter').checked = !$('#meter').hidden;
+    $('#showMeter').onchange = (e) => ($('#meter').hidden = !e.target.checked);
     $('#quality').selectedIndex = o.quality;
     $('#fps').value = o.fps;
     $('#quality').onchange = $('#fps').onchange = () =>
@@ -473,10 +525,136 @@ import { createView } from './view.js';
       el.setAttribute('aria-label', el.title);
     }
   }
-  function photo(kind = 'png') {
+
+  function grid(on, reset = false) {
+    snapping = on;
+    view.overhead(on);
+    if (!on && reset) view.reset();
+  }
+  function views() {
+    const slots = scene.shots
+      .map(
+        (v, i) => `<div class="bookmark"><b>Ракурс ${i + 1}</b>
+      <button class="slim" data-recall="${i}" ${v ? '' : 'disabled'}>Показать</button>
+      ${watching ? '' : `<button class="slim" data-capture="${i}">${v ? 'Заменить' : 'Запомнить'}</button>`}</div>`
+      )
+      .join('');
+    popup(
+      'Ракурсы',
+      slots +
+        (watching
+          ? '<p>Запомнить новый вид можно в редакторе.</p>'
+          : `<p>Запомни положение камеры, чтобы вернуться к нему в любой момент. Ракурсы сохраняются и в ссылке.</p>
+    <button class="secondary wide" data-do="overhead">${snapping ? 'Выключить сетку' : 'Вид сверху · сетка 25 см'}</button>`)
+    );
+  }
+  function setMeter(fps, triangles) {
+    const bytes = performance.getEntriesByType('resource').reduce((n, r) => n + r.decodedBodySize, 0);
+    $('#meter').textContent =
+      fps +
+      ' FPS · ' +
+      (bytes / 1048576).toFixed(1) +
+      ' МБ · ' +
+      Math.round(triangles / 1000) +
+      ' тыс. треуг.';
+  }
+  function recovery() {
+    const url = new URL(location.href);
+    url.searchParams.set('safe', '1');
+    if (!shared && !disk) url.hash = Studio.pack(scene);
+    location.assign(url.href);
+  }
+  function residentList() {
+    const el = $('#hero');
+    el.replaceChildren();
+    scene.items.forEach((q, i) => {
+      if (q.type < 4) el.add(new Option((q.label || Yard.types[q.type]) + ' · ' + (i + 1), i));
+    });
+    $('#cameraPath').options[3].disabled = !el.length;
+    $('[data-do=nextKind]').disabled = !el.length;
+  }
+  function catalogFilters() {
+    const search = $('#search').value.toLowerCase().replaceAll('ё', 'е');
+    const group = +($('#group')?.value ?? -1);
+    let count = 0;
+    palette.querySelectorAll('[data-pick]').forEach((b) => {
+      const matches = group === -1 || Math.floor(+b.dataset.pick / 6) === group;
+      b.hidden = !matches || !b.textContent.toLowerCase().replaceAll('ё', 'е').includes(search);
+      if (!b.hidden) count++;
+    });
+    $('#nothing').hidden = count > 0;
+    palette.querySelector('.strip').scrollLeft = 0;
+  }
+  function snap(values) {
+    if (!snapping) return values;
+    for (const axis of ['x', 'z']) if (axis in values) values[axis] = Math.round(values[axis] / 25) * 25;
+    return values;
+  }
+
+  async function postcard(url, name) {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    const w = (canvas.width = 1920),
+      h = (canvas.height = Math.round((w * image.height) / image.width));
+    const c = canvas.getContext('2d');
+    c.fillStyle = '#fffbef';
+    c.fillRect(0, 0, w, h);
+    const margin = 32,
+      lower = Math.min(152, h * 0.18);
+    const width = w - 2 * margin,
+      height = h - lower - margin;
+    const ratio = Math.max(width / image.width, height / image.height);
+    const sx = width / ratio,
+      sy = height / ratio;
+    c.drawImage(
+      image,
+      (image.width - sx) / 2,
+      (image.height - sy) / 2,
+      sx,
+      sy,
+      margin,
+      margin,
+      width,
+      height
+    );
+    c.strokeStyle = '#bc8b42';
+    c.lineWidth = 2;
+    c.strokeRect(17, 17, w - 34, h - 34);
+    c.save();
+    c.translate(w / 2, h - lower * 0.54);
+    c.fillStyle = '#193a59';
+    c.font = 'italic 600 ' + Math.round(lower * 0.43) + 'px Georgia, serif';
+    c.textBaseline = 'middle';
+    c.textAlign = 'center';
+    c.fillText(name, 0, 0, w * 0.72);
+    c.strokeStyle = '#b17736';
+    c.lineWidth = 3;
+    for (const x of [-w * 0.423, w * 0.423]) {
+      c.save();
+      c.translate(x, 0);
+      for (let j = 0; j < 6; j++) {
+        c.rotate(Math.PI / 3);
+        c.beginPath();
+        c.moveTo(0, 0);
+        c.lineTo(0, lower * 0.24);
+        c.moveTo(-10, lower * 0.21);
+        c.lineTo(0, lower * 0.14);
+        c.lineTo(10, lower * 0.21);
+        c.stroke();
+      }
+      c.restore();
+    }
+    c.restore();
+    return canvas.toDataURL('image/png');
+  }
+
+  async function photo(kind = 'png') {
     const a = document.createElement('a');
-    a.download = 'snowyard.' + kind;
+    a.download = kind === 'card' ? 'snowyard-card.png' : 'snowyard.' + kind;
     a.href = view.shot(kind === 'jpg' ? 'image/jpeg' : 'image/png');
+    if (kind === 'card') a.href = await postcard(a.href, scene.name);
     a.click();
     if ($('#feedback')) $('#feedback').textContent = 'Картинка готова!';
   }
@@ -485,14 +663,14 @@ import { createView } from './view.js';
       'Как играть',
       `<p><strong>Осмотр.</strong> Потяни фон левой кнопкой, чтобы облететь двор, правой — чтобы сдвинуть камеру. Колёсико приближает. Клавиша F возвращает общий вид.</p>
    <p><strong>Предмет.</strong> Перетаскивай его по снегу. С Alt вращай вокруг вертикальной оси. Двойной щелчок приближает. Во вкладках «Место», «Поворот» и «Размер» тяни цветные оси или ползунки. X отвечает за ширину, Y за высоту, Z за глубину.</p>
-   <p><strong>Прогулка.</strong> Выбранный персонаж останавливается. Для точной расстановки открой «Место». В ссылке остаётся стартовая точка.</p>
+   <p><strong>Прогулка.</strong> Выбранный персонаж останавливается. Для точной расстановки открой «Место» или включи сетку справа. Там же можно запомнить три положения камеры. В ссылке остаётся стартовая точка.</p>
    <p><strong>Декор.</strong> Включи кисть и выбери предмет. Shift + щелчок ставит его на другой объект. Ластик убирает декор.</p>
-   <p><strong>Смотреть.</strong> Выбери обзор или слежение. Нажми на снеговика, чтобы бросить снежок. Пробел ставит прогулки на паузу.</p>
+   <p><strong>Смотреть.</strong> Выбери обзор или слежение. Стрелка меняет вид героя. Нажми на снеговика, чтобы бросить снежок. Чтобы собрать компанию, нажми на морковку и выбери место на снегу. Пробел ставит прогулки на паузу.</p>
    <p><strong>Клавиши.</strong> Стрелки перемещают объект, Q и E поворачивают его. Ctrl + D создаёт копию, Delete удаляет, Ctrl + Z и Ctrl + Y отменяют и возвращают действие. Esc закрывает панель.</p>`
     );
   }
   function wake() {
-    if (!watching) return;
+    if (!watching || wallLocked) return;
     document.body.classList.remove('asleep');
     clearTimeout(sleepTimer);
     sleepTimer = setTimeout(() => {
@@ -502,7 +680,9 @@ import { createView } from './view.js';
   function watch(on) {
     closeTools();
     watching = on;
+    if (!on) wallLocked = false;
     view.watch(on);
+    if (on) residentList();
     document.body.classList.toggle('watching', on);
     document.body.classList.remove('asleep');
     $('#watchBar [data-do=edit] span').textContent = shared ? 'Сделать копию' : 'В редактор';
@@ -533,7 +713,7 @@ import { createView } from './view.js';
         .map(
           (k) => `<div class="slot ${!shared && k === active ? 'active' : ''}" data-key="${k}">
         <button data-do="load"><img alt="" src="assets/${backgrounds[saved[k].bg]}.webp"><span></span></button>
-        ${btn('rename', 'edit', 'Переименовать', 'quiet')}${btn('erase', 'trash', 'Удалить двор', 'quiet bad')}</div>`
+        ${btn('duplicate', 'copy', 'Копия двора', 'quiet')}${btn('rename', 'edit', 'Переименовать', 'quiet')}${btn('erase', 'trash', 'Удалить двор', 'quiet bad')}</div>`
         )
         .join('')}</div>
       ${keys.length < Yard.maxYards ? btn(shared ? 'keep' : 'new', 'plus', shared ? 'Сохранить копию' : 'Новый двор', 'primary wide', true) : ''}${keys.length < Yard.maxYards ? `<button data-do="import" type="button" class="slim wide" style="margin-top:10px">Открыть файл двора</button><input id="importFile" hidden type="file" accept=".json,application/json"><p id="fileError" role="alert"></p>` : ''}`
@@ -566,6 +746,7 @@ import { createView } from './view.js';
       saved[k].name = name;
       if (k === active && !shared) {
         scene.name = name;
+        $('#yardName').textContent = name;
         for (const v of [...past, ...future]) v.name = name;
       }
       persistGallery();
@@ -597,7 +778,7 @@ import { createView } from './view.js';
         active = Object.keys(saved)[0];
         if (!active) {
           active = id();
-          saved[active] = Space.fresh(true);
+          saved[active] = Studio.fresh(true);
         }
         if (!shared) openScene(saved[active]);
       }
@@ -606,7 +787,7 @@ import { createView } from './view.js';
     };
   }
   function downloadYard() {
-    const content = JSON.stringify({ format: 'snowyard', scene: Space.pack(scene) });
+    const content = JSON.stringify({ format: 'snowyard', scene: Studio.pack(scene) });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([content], { type: 'application/json' }));
     a.download = 'snowyard.json';
@@ -619,10 +800,10 @@ import { createView } from './view.js';
     if (!file) return;
     const message = $('#fileError');
     try {
-      if (file.size > 32768) throw Error();
+      if (file.size > 162000) throw Error();
       const data = JSON.parse(await file.text());
       const value =
-        data.format === 'snowyard' && typeof data.scene === 'string' ? Space.unpack(data.scene) : null;
+        data.format === 'snowyard' && typeof data.scene === 'string' ? Studio.unpack(data.scene) : null;
       if (!value) throw Error();
       if (message.isConnected && modal.open) newScene(value);
     } catch {
@@ -638,13 +819,13 @@ import { createView } from './view.js';
       <label class="check"><input type="checkbox"> Открыть как заставку без кнопок</label>
       <p>Если ссылка не помещается в сообщение, отправь файл. Его можно открыть в «Моих дворах».</p>
       ${btn('export', 'copy', 'Файл двора', 'secondary wide', true)}
-      <div class="foot">${btn('photo', 'camera', 'Скачать PNG', 'secondary', true)}${btn('jpeg', 'camera', 'JPEG', 'secondary', true)}</div><p role="status" id="feedback"></p>`
+      <div class="foot">${btn('photo', 'camera', 'Скачать PNG', 'secondary', true)}${btn('jpeg', 'camera', 'JPEG', 'secondary', true)}</div><button class="secondary wide card" data-do="card">Открытка с названием · PNG</button><p role="status" id="feedback"></p>`
     );
     const input = modal.querySelector('[readonly]'),
       mode = modal.querySelector('[type=checkbox]');
     function refresh() {
-      input.value = entryURL + (mode.checked ? '?wallpaper=1' : '') + Space.pack(scene);
-      $('#feedback').textContent = mode.checked ? 'Чтобы вернуть кнопки, пошевели мышью.' : '';
+      input.value = entryURL + (mode.checked ? '?wallpaper=1' : '') + Studio.pack(scene);
+      $('#feedback').textContent = mode.checked ? 'Чтобы вернуть кнопки, щёлкни по фону.' : '';
     }
     input.onfocus = () => input.select();
     mode.onchange = refresh;
@@ -697,7 +878,7 @@ import { createView } from './view.js';
         toast('Полный экран недоступен в этом браузере');
       }
     },
-    new: () => newScene(Space.fresh(true)),
+    new: () => newScene(Studio.fresh(true)),
     keep: edit,
     load: (k) => {
       active = k;
@@ -709,6 +890,39 @@ import { createView } from './view.js';
     erase,
   };
   const extra = {
+    nextKind: () => {
+      const i = +$('#hero').value;
+      const kinds = [...new Set(scene.items.map((q) => q.type).filter((v) => v < 4))].sort();
+      if (!kinds.length) return;
+      const next = kinds[(kinds.indexOf(scene.items[i]?.type) + 1) % kinds.length];
+      const id = scene.items.findIndex((q) => q.type === next);
+      $('#hero').value = id;
+      view.cameraMode(3, id);
+      toast(Yard.types[next]);
+    },
+    views,
+    safe: recovery,
+    copyDress: () => {
+      wardrobe = Studio.outfit(scene.items[selection]);
+      inspect();
+      toast('Наряд скопирован. Выбери другого снеговика.');
+    },
+    pasteDress: () => {
+      if (wardrobe) {
+        modify(selection, { ...wardrobe });
+        inspect();
+      }
+    },
+    duplicate: (k) => newScene(saved[k]),
+    overhead: () => {
+      modal.close();
+      grid(!snapping, true);
+      if (snapping) toast('Шаг сетки 25 см. Общий вид отключит сетку.');
+    },
+    card: () => photo('card'),
+    bait: () => {
+      if (view.bait()) toast('Щёлкни по снегу, чтобы положить морковку');
+    },
     export: downloadYard,
     import: () => $('#importFile').click(),
     list,
@@ -717,7 +931,7 @@ import { createView } from './view.js';
     quality,
     front: () => {
       view.cameraMode(0);
-      view.reset();
+      resetView();
     },
     look: () => view.focusOn(selection),
     ground: () => modify(selection, { lift: 0 }),
@@ -727,7 +941,7 @@ import { createView } from './view.js';
     jpeg: () => photo('jpg'),
     defaults: () => {
       const before = copy(scene),
-        fresh = Space.fresh();
+        fresh = Studio.fresh();
       for (const k of [
         'wind',
         'gust',
@@ -738,6 +952,10 @@ import { createView } from './view.js';
         'sparkle',
         'glow',
         'shimmer',
+        'twinkle',
+        'rays',
+        'cycle',
+        'social',
         'speed',
       ])
         scene[k] = fresh[k];
@@ -764,6 +982,20 @@ import { createView } from './view.js';
     const b = e.target.closest('button');
     if (!b || b.disabled) return;
     const d = b.dataset;
+    if (d.recall !== undefined) {
+      modal.close();
+      grid(false);
+      view.recall(scene.shots[+d.recall]);
+      return;
+    }
+    if (d.capture !== undefined && !watching) {
+      const before = copy(scene);
+      scene.shots[+d.capture] = view.remember();
+      record(before);
+      modal.close();
+      toast('Ракурс сохранён');
+      return;
+    }
     if (d.do) commands[d.do]?.(b.closest('.slot')?.dataset.key);
     else if (d.tab !== undefined) showTab(+d.tab);
     else if (d.pick !== undefined) pick(+d.pick);
@@ -841,9 +1073,23 @@ import { createView } from './view.js';
     const dir = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
     if (dir) {
       e.preventDefault();
-      modify(selection, { x: q.x + dir[0] * (e.shiftKey ? 35 : 5), z: q.z + dir[1] * (e.shiftKey ? 35 : 5) });
+      modify(selection, {
+        x: q.x + dir[0] * (snapping ? (e.shiftKey ? 100 : 25) : e.shiftKey ? 35 : 5),
+        z: q.z + dir[1] * (snapping ? (e.shiftKey ? 100 : 25) : e.shiftKey ? 35 : 5),
+      });
     }
   });
+  window.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (wallLocked) {
+        wallLocked = false;
+        wake();
+        e.stopPropagation();
+      }
+    },
+    true
+  );
   window.addEventListener('pointermove', wake, { passive: true });
   document.addEventListener('fullscreenchange', updateFull);
   window.addEventListener('hashchange', () => {
@@ -855,7 +1101,7 @@ import { createView } from './view.js';
     if (e.key === savedKey && e.newValue) {
       try {
         const changes = JSON.parse(e.newValue);
-        if (Object.values(changes).every(Space.valid)) {
+        if (Object.values(changes).every(Studio.valid)) {
           saved = changes;
           if (!shared && saved[active] && JSON.stringify(saved[active]) !== JSON.stringify(scene)) {
             closeTools();
@@ -873,7 +1119,10 @@ import { createView } from './view.js';
   function canvasEvents() {
     $('#canvas').addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
-      toast('3D временно недоступно. Двор сохранён в браузере.');
+      popup(
+        '3D временно недоступно',
+        '<p>Попробуй снизить нагрузку на видеокарту.</p><button class="primary wide" data-do="safe">Перезапустить в экономном режиме</button>'
+      );
     });
     $('#canvas').addEventListener('webglcontextrestored', () => location.reload());
   }

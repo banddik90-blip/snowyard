@@ -52,6 +52,48 @@ surfaces.snow.bumpMap = grain;
 surfaces.snow.bumpScale = 0.0018;
 surfaces.soft.bumpMap = grain;
 surfaces.soft.bumpScale = 0.001;
+// A repeating stockinette stitch. The same yarn strands drive colour and relief.
+function knitTexture() {
+  const tile = document.createElement('canvas');
+  tile.width = tile.height = 96;
+  const g = tile.getContext('2d');
+  g.fillStyle = '#777';
+  g.fillRect(0, 0, 96, 96);
+  g.lineCap = 'round';
+  for (let y = -96; y <= 96; y += 96)
+    for (const sign of [-1, 1]) {
+      const x = 48 + sign * 18;
+      const light = g.createLinearGradient(x - 20, y, x + 20, y - sign * 10);
+      light.addColorStop(0, '#989898');
+      light.addColorStop(0.42, '#ffffff');
+      light.addColorStop(0.74, '#ededed');
+      light.addColorStop(1, '#acacac');
+      g.strokeStyle = light;
+      g.lineWidth = 38;
+      g.beginPath();
+      g.moveTo(48 + sign * 27, y - 2);
+      g.bezierCurveTo(48 + sign * 32, y + 34, 48 + sign * 21, y + 69, 48 + sign * 6, y + 88);
+      g.stroke();
+    }
+  const tex = new T.CanvasTexture(tile);
+  tex.wrapS = tex.wrapT = T.RepeatWrapping;
+  tex.anisotropy = 4;
+  return tex;
+}
+const thread = knitTexture();
+surfaces.knit = new T.MeshStandardMaterial({
+  roughness: 0.9,
+  vertexColors: true,
+  map: thread,
+  bumpMap: thread,
+  bumpScale: 0.008,
+  envMapIntensity: 0.24,
+});
+function knit(mesh, cols, rows) {
+  mesh.material = surfaces.knit;
+  mesh.userData.stitches = [cols, rows];
+  return mesh;
+}
 function shared(k, make) {
   if (!templates.has(k)) templates.set(k, make());
   return templates.get(k);
@@ -146,6 +188,11 @@ export function bake(root, cast = true) {
     if (!o.isMesh || !o.userData.paint) return;
     const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
     g.applyMatrix4(new T.Matrix4().multiplyMatrices(inv, o.matrixWorld));
+    if (o.userData.stitches) {
+      const [cols, rows] = o.userData.stitches;
+      const uv = g.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * cols, uv.getY(i) * rows);
+    }
     const n = g.getAttribute('position').count,
       a = new Float32Array(n * 3);
     const c = o.userData.paint;
@@ -215,10 +262,18 @@ function hat(p, q) {
   const c = yarn[q.wool],
     band = yarn[q.color],
     a = group(p);
+  let pom;
+  function bobble(x, y, r) {
+    pom = group();
+    pom.name = 'pom';
+    puff(pom, 0, r * 0.62, 0, r);
+    bake(pom);
+    pom.position.set(x, y - r * 0.62, 0).applyQuaternion(a.quaternion);
+  }
   a.rotation.z = q.hat === 1 ? 0 : 0.092;
   if (q.hat === 0) {
-    ball(a, c, 0, 0.26, 0, 0.48, 0.39, 0.45, 'soft', 36);
-    cyl(a, c, 0, 0.237, 0, 0.47, 0.491, 0.145, 'soft', 40);
+    knit(ball(a, c, 0, 0.26, 0, 0.48, 0.39, 0.45, 'soft', 36), 48, 21);
+    knit(cyl(a, c, 0, 0.237, 0, 0.47, 0.491, 0.145, 'soft', 40), 50, 3);
     ring(a, c, 0.185, 0.469, 0.036);
     ring(a, c, 0.3, 0.445, 0.034);
     for (let i = 0; i < 50; i++) {
@@ -234,7 +289,7 @@ function hat(p, q) {
       rod(o, milk, [0.088, 0.405, 0.421], [0, 0.49, 0.372], 0.017);
     }
     ring(a, milk, 0.504, 0.352, 0.018).scale.y = 0.94;
-    puff(a, -0.045, 0.72, 0, 0.141);
+    bobble(-0.045, 0.72, 0.141);
   } else if (q.hat === 1) {
     arc(
       a,
@@ -249,7 +304,7 @@ function hat(p, q) {
       0.04
     );
     for (const s of [-1, 1]) {
-      ball(a, c, s * 0.482, 0, 0, 0.115, 0.189, 0.151, 'soft', 24);
+      knit(ball(a, c, s * 0.482, 0, 0, 0.115, 0.189, 0.151, 'soft', 24), 18, 10);
       const star = group(a, s * 0.592, 0, 0);
       star.rotation.y = (s * Math.PI) / 2;
       flake(star, 0, 0, 0, 0.07);
@@ -273,11 +328,11 @@ function hat(p, q) {
       );
     for (const s of [-1, 1]) ball(a, 0x0b7744, 0.308, 0.389, 0.24, 0.046, 0.128, 0.028).rotation.z = s * 0.74;
   } else if (q.hat === 3) {
-    cyl(a, c, 0, 0.412, 0, 0.17, 0.475, 0.47, 'soft', 36);
+    knit(cyl(a, c, 0, 0.412, 0, 0.17, 0.475, 0.47, 'soft', 36), 39, 10);
     ball(a, c, -0.07, 0.62, 0, 0.241, 0.15, 0.181);
     const tip = cyl(a, c, -0.34, 0.539, 0, 0.031, 0.16, 0.42);
     tip.rotation.z = 2.2;
-    puff(a, -0.494, 0.418, 0, 0.127);
+    bobble(-0.494, 0.418, 0.127);
     for (let i = 0; i < 30; i++)
       ball(
         a,
@@ -310,6 +365,172 @@ function hat(p, q) {
     );
     flake(a, 0, 0.42, 0.406, 0.077);
   }
+  return pom;
+}
+function accessory(p, q) {
+  const brass = 0xffc252,
+    navy = 0x182444;
+  switch (q.extra) {
+    case 1:
+      for (const d of [-1, 1]) {
+        const lens = group(p, d * 0.178, 0.004, 0.49);
+        lens.rotation.y = d * 0.33;
+        part(
+          lens,
+          shared('spec', () => new T.TorusGeometry(0.132, 0.019, 8, 30)),
+          navy,
+          0,
+          0,
+          0,
+          'glass'
+        );
+        arc(
+          lens,
+          milk,
+          [
+            [-0.108, 0.018, 0],
+            [-0.089, 0.061, 0],
+            [-0.06, 0.09, 0],
+          ],
+          0.006,
+          'glow'
+        );
+        ball(lens, brass, d * 0.134, 0.015, 0, 0.026, 0.024, 0.023, 'gold', 10);
+        arc(
+          p,
+          navy,
+          [
+            [d * 0.31, 0.02, 0.445],
+            [d * 0.468, 0.039, 0.196],
+            [d * 0.47, -0.01, -0.128],
+          ],
+          0.015
+        );
+      }
+      arc(
+        p,
+        brass,
+        [
+          [-0.055, 0.02, 0.53],
+          [0, 0.054, 0.544],
+          [0.055, 0.02, 0.53],
+        ],
+        0.015,
+        'gold'
+      );
+      break;
+    case 2:
+      cyl(p, navy, 0, 0.01, 0, 0.492, 0.492, 0.112, 'soft', 42);
+      ring(p, 0x45f7fc, 0.01, 0.491, 0.012, 'glow');
+      for (const d of [-1, 1]) {
+        const lens = group(p, d * 0.202, 0.017, 0.454);
+        lens.rotation.y = d * 0.415;
+        block(lens, navy, 0, 0, 0, 0.396, 0.245, 0.142, 0.07);
+        block(lens, 0x4fe9fa, 0, 0, 0.044, 0.356, 0.203, 0.084, 0.042, 'glass');
+        block(lens, 0x1064bd, 0, 0, 0.059, 0.33, 0.176, 0.082, 0.039, 'glass');
+        for (const x of [-0.068, 0.013])
+          block(
+            lens,
+            0x8cfcff,
+            x,
+            0.012,
+            0.101,
+            x < 0 ? 0.037 : 0.014,
+            0.117,
+            0.005,
+            0.002,
+            'glow'
+          ).rotation.z = -0.59;
+      }
+      block(p, navy, 0, 0.056, 0.567, 0.121, 0.102, 0.066, 0.024);
+      break;
+    case 3:
+      for (const d of [-1, 1]) {
+        const c = 0x492321;
+        ball(p, c, d * 0.097, -0.139, 0.451, 0.11, 0.053, 0.042).rotation.z = -d * 0.16;
+        arc(
+          p,
+          c,
+          [
+            [d * 0.134, -0.155, 0.444],
+            [d * 0.225, -0.146, 0.419],
+            [d * 0.254, -0.091, 0.415],
+          ],
+          0.026
+        );
+        ball(p, c, d * 0.253, -0.09, 0.415, 0.026, 0.026, 0.026, 'soft', 9);
+      }
+      break;
+    case 4: {
+      const depth = q.hat === 1 ? 0.095 : 0;
+      arc(
+        p,
+        navy,
+        [
+          [-0.509, 0, 0],
+          [-0.4, -0.06, -0.33],
+          [0, -0.083, -0.474],
+          [0.4, -0.06, -0.33],
+          [0.509, 0, 0],
+        ],
+        0.045
+      );
+      for (const d of [-1, 1]) {
+        const pad = group(p, d * (0.508 + depth), -0.019, 0);
+        pad.rotation.z = (-d * Math.PI) / 2;
+        cyl(pad, navy, 0, 0, 0, 0.153, 0.141, 0.112, 'soft');
+        cyl(pad, 0x374572, 0, 0.065, 0, 0.128, 0.149, 0.06, 'glass');
+        ring(pad, 0x6fffff, 0.096, 0.097, 0.013, 'glow');
+        cyl(pad, navy, 0, 0.093, 0, 0.081, 0.081, 0.018);
+      }
+      arc(
+        p,
+        navy,
+        [
+          [-0.54 - depth, -0.032, 0.107],
+          [-0.47 - depth, -0.136, 0.356],
+          [-0.284, -0.199, 0.482],
+          [-0.195, -0.196, 0.495],
+        ],
+        0.017,
+        'glass'
+      );
+      ball(p, navy, -0.177, -0.196, 0.5, 0.074, 0.049, 0.049);
+      ball(p, 0x56ffff, -0.17, -0.193, 0.548, 0.021, 0.009, 0.006, 'glow', 8);
+      break;
+    }
+  }
+}
+function brooch(scarf) {
+  const pin = group(scarf, 0.266, -0.008, 0.451);
+  pin.rotation.y = 0.53;
+  pin.rotation.z = -0.16;
+  const shape = new T.Shape();
+  for (let i = 0; i < 10; i++) {
+    const a = (i * TAU) / 10,
+      r = i % 2 ? 0.069 : 0.139;
+    shape[i ? 'lineTo' : 'moveTo'](Math.sin(a) * r, Math.cos(a) * r);
+  }
+  shape.closePath();
+  part(
+    pin,
+    shared(
+      'brooch',
+      () =>
+        new T.ExtrudeGeometry(shape, {
+          depth: 0.034,
+          bevelSize: 0.011,
+          bevelThickness: 0.012,
+          bevelSegments: 2,
+        })
+    ),
+    0xffb11e,
+    0,
+    0,
+    0,
+    'gold'
+  );
+  ball(pin, 0xfff39a, 0, 0, 0.054, 0.04, 0.04, 0.018, 'glow');
 }
 function head(q) {
   const p = group(),
@@ -337,6 +558,30 @@ function head(q) {
     cheek.rotation.order = 'YXZ';
     cheek.rotation.y = 0.62 * s;
     cheek.rotation.x = 0.24;
+    for (let i = 0; i < 3; i++)
+      ball(
+        p,
+        0xffc7ba,
+        s * (0.25 + i * 0.025),
+        -0.104 + (i % 2) * 0.014,
+        0.4 - i * 0.018,
+        0.009,
+        0.011,
+        0.009,
+        'soft',
+        8
+      );
+    if (q.extra !== 2)
+      arc(
+        p,
+        0x623732,
+        [
+          [s * 0.11, 0.102, 0.444],
+          [s * 0.161, 0.123, 0.425],
+          [s * 0.207, 0.106, 0.406],
+        ],
+        0.01
+      );
   }
   const nose = group(p, 0, -0.061, 0.451);
   nose.rotation.z = -0.12;
@@ -352,12 +597,13 @@ function head(q) {
       [-0.01, 0.07 - i * 0.01, 0.063 + i * 0.064],
       0.005
     );
+  const mouth = group();
   if (q.face === 1 || q.face === 3) {
-    ball(p, coal, 0, -0.207, 0.414, q.face === 1 ? 0.108 : 0.038, 0.064, 0.019).rotation.x = 0.45;
-    if (q.face === 1) ball(p, 0xff5264, 0, -0.23, 0.408, 0.069, 0.026, 0.008).rotation.x = 0.46;
+    ball(mouth, coal, 0, -0.207, 0.414, q.face === 1 ? 0.108 : 0.038, 0.064, 0.019).rotation.x = 0.45;
+    if (q.face === 1) ball(mouth, 0xff5264, 0, -0.23, 0.408, 0.069, 0.026, 0.008).rotation.x = 0.46;
   } else
     arc(
-      p,
+      mouth,
       coal,
       [
         [-0.137, -0.152, 0.427],
@@ -369,10 +615,19 @@ function head(q) {
       0.015,
       'glass'
     );
-  hat(p, q);
+  bake(mouth);
+  mouth.name = 'mouth';
+  const gasp = group();
+  ball(gasp, coal, 0, -0.212, 0.416, 0.051, 0.067, 0.022, 'glass').rotation.x = 0.45;
+  bake(gasp);
+  gasp.name = 'gasp';
+  gasp.visible = false;
+  accessory(p, q);
+  const pom = hat(p, q);
   bake(p);
   bake(blink);
-  p.add(blink);
+  p.add(blink, mouth, gasp);
+  if (pom) p.add(pom);
   return { p, blink };
 }
 function arm(q, s) {
@@ -388,7 +643,7 @@ function arm(q, s) {
   } else {
     const m = group(p, ...end);
     m.rotation.z = -s * (lift ? 0.43 : 1.04);
-    ball(m, c, 0, 0.108, 0, 0.116, 0.143, 0.099, 'soft', 24);
+    knit(ball(m, c, 0, 0.108, 0, 0.116, 0.143, 0.099, 'soft', 24), 17, 10);
     ball(m, c, -s * 0.098, 0.077, 0.022, 0.058, 0.081, 0.063).rotation.z = 0.39 * s;
     cyl(m, c, 0, -0.008, 0, 0.095, 0.105, 0.07);
     ring(m, milk, 0.013, 0.094, 0.009);
@@ -406,8 +661,8 @@ function snowman(q, root) {
   }
   const scarf = group(body, 0, 1.148, 0);
   scarf.rotation.z = 0.049;
-  ring(scarf, coat, -0.015, 0.415, 0.104);
-  ring(scarf, coat, 0.063, 0.409, 0.083);
+  knit(ring(scarf, coat, -0.015, 0.415, 0.104), 48, 10);
+  knit(ring(scarf, coat, 0.063, 0.409, 0.083), 48, 9);
   for (let j = 0; j < 3; j++) {
     const a = group(scarf);
     a.rotation.y = 0.31 + j * 0.098;
@@ -423,20 +678,24 @@ function snowman(q, root) {
       0.011
     );
   }
-  const tail = group(body, -0.278, 0.91, 0.493);
+  if (q.extra === 5) brooch(scarf);
+  const ends = group(null, -0.226, 1.135, 0.415);
+  ends.name = 'ends';
+  const tail = group(ends, -0.052, -0.225, 0.078);
   tail.rotation.order = 'YXZ';
   tail.rotation.y = -0.44;
   tail.rotation.z = -0.2;
   tail.rotation.x = -0.409;
-  block(tail, coat, 0, 0, 0, 0.21, 0.56, 0.092, 0.04);
+  knit(block(tail, coat, 0, 0, 0, 0.21, 0.56, 0.092, 0.04), 5, 11);
   for (const y of [-0.203, -0.139]) block(tail, milk, 0, y, 0.003, 0.214, 0.031, 0.095, 0.014);
   for (let j = 0; j < 7; j++)
     rod(tail, coat, [j * 0.029 - 0.089, -0.24, 0.006], [j * 0.032 - 0.105, -0.34, 0.035], 0.012);
   flake(tail, 0, 0.029, 0.049, 0.072);
-  const lower = group(body, -0.351, 0.984, 0.278);
+  const lower = group(ends, -0.139, -0.15, -0.1);
   lower.rotation.z = -0.78;
-  block(lower, coat, 0, 0, 0, 0.172, 0.434, 0.084, 0.028);
+  knit(block(lower, coat, 0, 0, 0, 0.172, 0.434, 0.084, 0.028), 4, 8);
   bake(body);
+  body.add(bake(ends));
   root.add(body);
   const face = head(q);
   body.add(face.p);
@@ -460,78 +719,255 @@ function snowman(q, root) {
   for (const [i, h] of hands.entries()) h.name = 'arm' + i;
   for (const [i, f] of feet.entries()) f.name = 'foot' + i;
 }
+// Space advances phase by 11.3 radians per local metre. During stance,
+// subtract the actual travel, then carry the free foot forward in an arc.
+function plant(foot, phase, motion, span, height, z, lift) {
+  const u = (phase % TAU) / Math.PI;
+  const swing = Math.max(0, u - 1);
+  const arc = Math.sin(Math.PI * swing);
+  const travel = 0.5 - u + 2 * swing * swing * (3 - 2 * swing);
+  foot.position.z = z + span * motion * travel;
+  foot.position.y = height + motion * arc * arc * lift;
+  foot.rotation.x = motion * arc * arc * (0.2 - 0.48 * swing);
+}
+function stride(p) {
+  const depth = p.parent?.scale.z || 1;
+  return (Math.PI / 11.3) * Math.max(1, 0.5 / depth);
+}
+function eyelid(time, personality) {
+  const interval = 3.47 + personality * 0.28;
+  const elapsed = (time + 0.83) % interval;
+  const gap = Math.min(Math.abs(elapsed - 1.9), personality === 2 ? Math.abs(elapsed - 2.19) : 1);
+  return Math.max(0.06, Math.min(1, gap * 10.5));
+}
 function animator(p, q) {
-  const body = p.getObjectByName('body'),
-    face = { p: p.getObjectByName('head'), blink: p.getObjectByName('eyes') };
-  const hands = [0, 1].map((i) => p.getObjectByName('arm' + i)),
-    feet = [0, 1].map((i) => p.getObjectByName('foot' + i));
-  return (t, motion, phase) => {
-    const swing = Math.sin(phase);
-    body.position.y = motion * 0.063 * Math.abs(swing);
-    body.rotation.z = motion * swing * 0.059;
-    face.p.rotation.z = 0.045 * Math.sin(t * 1.6) + 0.041;
-    face.p.rotation.y = 0.13 * Math.sin(t * 0.85);
-    face.blink.scale.y = Math.max(0.08, Math.min(1, Math.abs(((t + 1.5) % 4.4) - 2.2) * 12));
-    feet.forEach((f, i) => {
-      const step = (i ? 1 : -1) * swing;
-      f.position.z = 0.103 + motion * step * 0.17;
-      f.position.y = 0.108 + motion * Math.max(0, Math.cos(phase) * (i ? 1 : -1)) * 0.098;
-      if (q.arm !== 3)
-        hands[i].rotation.z =
-          0.082 * Math.sin(t * 1.5 + i) + (q.arm === 2 && i === 1 ? 0.25 * Math.sin(t * 4) : 0);
-      hands[i].rotation.x = motion * step * 0.4;
-    });
+  const joint = (name) => p.getObjectByName(name);
+  const body = joint('body'),
+    head = joint('head'),
+    eyes = joint('eyes');
+  const mouth = joint('mouth'),
+    gasp = joint('gasp'),
+    ends = joint('ends'),
+    pom = joint('pom');
+  const hands = [joint('arm0'), joint('arm1')],
+    feet = [joint('foot0'), joint('foot1')];
+  const direction = q.flip ? -1 : 1;
+  return (t, motion, phase, pose, wind = 0) => {
+    const look = (pose?.look || 0) * direction,
+      amount = pose?.express || 0;
+    const wave = pose?.mood === 'greet' ? amount : 0;
+    const scare = pose?.mood === 'scare' ? amount : 0;
+    const curious = pose?.mood === 'treat' ? amount : 0;
+    const toss = pose?.toss || 0,
+      throwArc = Math.sin(Math.PI * toss);
+    const swing = Math.sin(phase),
+      sway = motion * swing,
+      push = motion * swing * swing;
+    const breath = Math.sin(t * (1.8 + q.face * 0.12));
+    const gust = wind * direction * (0.83 + Math.sin(t * 3.2) * 0.17);
+    body.position.y = 0.043 * push + 0.008 * breath + 0.066 * scare;
+    body.rotation.z = 0.043 * sway + 0.03 * wave - 0.077 * throwArc;
+    body.rotation.x = 0.037 * motion + 0.075 * curious - 0.061 * scare;
+    body.rotation.y = -0.069 * motion * Math.cos(phase) - 0.24 * Math.sin(TAU * toss);
+    head.rotation.z = 0.038 * breath + 0.031 + 0.133 * curious + 0.066 * wave + 0.035 * sway;
+    head.rotation.y = 0.107 * Math.sin(t * 0.85) * (1 - Math.abs(look)) + 0.64 * look;
+    head.rotation.x =
+      -0.023 +
+      0.025 * Math.sin(t * 1.38) +
+      0.046 * wave * Math.sin(t * 7.1) -
+      0.12 * scare +
+      0.09 * curious * Math.sin(t * 4.7) -
+      0.044 * motion;
+    eyes.position.x = 0.012 * look;
+    eyes.scale.y = Math.max(scare, eyelid(t, q.face)) * (1 + 0.29 * scare + 0.11 * curious - 0.13 * wave);
+    mouth.visible = scare < 0.33;
+    gasp.visible = !mouth.visible;
+    mouth.scale.x = 1 + 0.113 * wave;
+    mouth.position.y = 0.009 * wave;
+    ends.rotation.z = 0.17 * gust + 0.086 * motion * Math.sin(phase - 0.63) + 0.022 * breath;
+    ends.rotation.x = -0.063 * Math.abs(gust) - 0.116 * push - 0.07 * scare;
+    if (pom) {
+      pom.rotation.z = -0.5 * gust + 0.37 * motion * Math.sin(phase - 0.91) - 0.18 * wave;
+      pom.rotation.x = 0.16 * motion * Math.sin(phase * 2 - 0.71) + 0.29 * scare;
+      pom.scale.y = 1 + 0.065 * motion * Math.sin(phase * 2) + 0.022 * breath;
+    }
+    const distance = stride(p);
+    for (let i = 0; i < 2; i++) {
+      const d = i ? 1 : -1;
+      plant(feet[i], phase + i * Math.PI, motion, distance, 0.108, 0.103, 0.104);
+      const hand = hands[i];
+      const raised = q.arm === 2 && i === 1;
+      const welcome = i ? wave : 0,
+        throwing = i ? throwArc : 0;
+      const free = Math.max(welcome, throwing, scare);
+      const waveAngle = raised ? 0.33 : 0.77;
+      hand.rotation.z =
+        d *
+        (0.05 * Math.sin(t * 1.5 + i) +
+          (raised ? 0.16 * Math.sin(t * 4) * (1 - free) : 0) +
+          welcome * (waveAngle + 0.19 * Math.sin(t * 10.4)) +
+          (raised ? 0.31 : 0.65) * scare +
+          throwing * (raised ? 0.24 : 0.59) -
+          0.22 * curious);
+      hand.rotation.y =
+        (q.arm === 3 ? 1.74 * d * (1 - free) : 0) +
+        d * motion * Math.cos(phase + i * Math.PI) * 0.35 * (1 - free) +
+        (i ? 0.63 * Math.sin(TAU * toss) - 0.41 * throwArc : 0);
+      hand.rotation.x = 0.05 * sway + 0.16 * curious;
+    }
   };
 }
 function critter(q, p) {
   const c = yarn[q.color],
     rabbit = q.type === 1,
     bird = q.type === 3;
+  const body = group(p),
+    head = group(),
+    eyes = group();
+  body.name = 'body';
+  head.name = 'head';
+  eyes.name = 'eyes';
   if (bird) {
-    ball(p, coal, 0, 0.26, 0, 0.252, 0.21, 0.293);
-    ball(p, c, 0, 0.24, 0.086, 0.237, 0.184, 0.236);
-    ball(p, coal, 0, 0.376, 0.143, 0.174, 0.155, 0.191);
-    rod(p, carrot, [0, 0.351, 0.291], [0, 0.32, 0.443], 0.059, 'soft', 0.008);
-    for (const s of [-1, 1]) {
-      ball(p, coal, s * 0.228, 0.24, -0.042, 0.065, 0.152, 0.246).rotation.x = 0.67;
-      ball(p, milk, s * 0.121, 0.403, 0.264, 0.021);
-      rod(p, wood, [s * 0.09, 0.16, 0.03], [s * 0.09, 0.012, 0.075], 0.012);
-      rod(p, wood, [s * 0.09, 0.012, 0.025], [s * 0.09, 0.012, 0.144], 0.012);
-    }
-    return;
-  }
-  const col = rabbit ? milk : coal;
-  ball(p, col, 0, 0.437, 0, 0.354, 0.386, 0.333, 'soft', 24);
-  ball(p, milk, 0, 0.421, 0.122, 0.292, 0.332, 0.246, 'snow', 20);
-  ball(p, col, 0, 0.816, 0, 0.367, 0.321, 0.344, 'soft', 26);
-  if (rabbit) ball(p, milk, 0, 0.42, -0.34, 0.116);
-  for (const d of [-1, 1]) {
-    ball(p, rabbit ? milk : carrot, d * 0.167, 0.082, 0.131, 0.163, 0.082, 0.228);
-    ball(p, col, d * 0.32, 0.446, 0.016, 0.082, 0.196, 0.112).rotation.z = d * 0.34;
+    ball(body, coal, 0, 0.26, 0, 0.252, 0.21, 0.293);
+    ball(body, c, 0, 0.24, 0.086, 0.237, 0.184, 0.236);
+    ball(body, coal, 0, 0.27, -0.26, 0.119, 0.045, 0.194).rotation.x = 0.14;
+    head.position.set(0, 0.376, 0.143);
+    ball(head, coal, 0, 0, 0, 0.174, 0.155, 0.191);
+    rod(head, carrot, [0, -0.025, 0.148], [0, -0.056, 0.3], 0.059, 'soft', 0.008);
+  } else {
+    const col = rabbit ? milk : coal;
+    ball(body, col, 0, 0.437, 0, 0.354, 0.386, 0.333, 'soft', 24);
+    ball(body, milk, 0, 0.421, 0.122, 0.292, 0.332, 0.246, 'snow', 20);
+    head.position.y = 0.816;
+    ball(head, col, 0, 0, 0, 0.367, 0.321, 0.344, 'soft', 26);
     if (rabbit) {
-      const ear = group(p, 0.142 * d, 1.111, 0);
-      ear.rotation.z = -d * 0.24;
-      ball(ear, milk, 0, 0.079, 0, 0.083, 0.237, 0.081);
-      ball(ear, 0xffafad, 0, 0.105, 0.041, 0.048, 0.161, 0.044);
-    } else ball(p, milk, 0.118 * d, 0.802, 0.227, 0.157, 0.186, 0.121);
-    ball(p, coal, 0.14 * d, 0.84, 0.325, 0.035, 0.044, 0.032, 'glass');
-    ball(p, 0xff9aab, d * 0.199, 0.768, 0.277, 0.054, 0.03, 0.021).rotation.y = d * 0.61;
+      ball(body, milk, 0, 0.42, -0.34, 0.116);
+      ball(head, 0x964041, 0, -0.055, 0.337, 0.043, 0.027, 0.02);
+      arc(
+        head,
+        wood,
+        [
+          [-0.067, -0.092, 0.33],
+          [0, -0.106, 0.328],
+          [0.057, -0.09, 0.33],
+        ],
+        0.01
+      );
+    } else rod(head, carrot, [0, -0.054, 0.328], [0, -0.084, 0.469], 0.065, 'soft', 0.009);
+    knit(ring(body, c, 0.632, 0.299, 0.061), 39, 8);
+    knit(block(body, c, -0.206, 0.525, 0.289, 0.098, 0.254, 0.071, 0.022), 3, 7).rotation.z = -0.33;
   }
+  bake(body);
+  for (let i = 0; i < 2; i++) {
+    const d = i ? 1 : -1;
+    const foot = group(p),
+      arm = group(body);
+    foot.name = 'foot' + i;
+    arm.name = 'arm' + i;
+    if (bird) {
+      arm.position.set(d * 0.194, 0.348, 0.019);
+      ball(arm, 0x303d5e, d * 0.034, -0.108, -0.061, 0.065, 0.152, 0.246).rotation.x = 0.67;
+      ball(arm, frost, d * 0.088, -0.118, -0.075, 0.015, 0.025, 0.113).rotation.x = -0.32;
+      for (let j = 0; j < 3; j++)
+        ball(arm, coal, d * 0.037, -0.176 - j * 0.028, -0.196 + j * 0.065, 0.049, 0.113, 0.074).rotation.x =
+          0.64;
+      ball(eyes, milk, d * 0.121, 0.027, 0.121, 0.031);
+      ball(eyes, coal, d * 0.13, 0.027, 0.135, 0.021, 0.023, 0.021, 'glass');
+      ball(eyes, milk, d * 0.132, 0.035, 0.154, 0.007, 0.007, 0.007, 'glow', 7);
+      rod(foot, wood, [d * 0.09, 0.16, 0.03], [d * 0.09, 0.012, 0.075], 0.012);
+      rod(foot, wood, [d * 0.09, 0.012, 0.025], [d * 0.09, 0.012, 0.144], 0.012);
+    } else {
+      foot.position.set(d * 0.167, 0.082, 0.131);
+      ball(foot, rabbit ? milk : carrot, 0, 0, 0, 0.163, 0.082, 0.228);
+      arm.position.set(d * 0.283, 0.56, 0.016);
+      ball(arm, rabbit ? milk : coal, 0, -0.114, 0, 0.082, 0.196, 0.112);
+      if (!rabbit) ball(head, milk, 0.118 * d, -0.014, 0.227, 0.157, 0.186, 0.121);
+      ball(eyes, coal, 0.14 * d, 0.024, 0.325, 0.035, 0.044, 0.032, 'glass');
+      ball(eyes, milk, 0.14 * d - 0.007, 0.04, 0.354, 0.009, 0.011, 0.006, 'glow', 8);
+      ball(head, 0xff9aab, d * 0.199, -0.048, rabbit ? 0.292 : 0.319, 0.054, 0.03, 0.021).rotation.y =
+        d * 0.61;
+    }
+    bake(arm);
+    bake(foot);
+  }
+  bake(head);
+  head.add(bake(eyes));
+  body.add(head);
   if (rabbit) {
-    ball(p, 0x964041, 0, 0.761, 0.337, 0.043, 0.027, 0.02);
-    arc(
-      p,
-      wood,
-      [
-        [-0.067, 0.724, 0.33],
-        [0, 0.71, 0.328],
-        [0.057, 0.726, 0.33],
-      ],
-      0.01
-    );
-  } else rod(p, carrot, [0, 0.762, 0.328], [0, 0.732, 0.469], 0.065, 'soft', 0.009);
-  ring(p, c, 0.632, 0.299, 0.061);
-  block(p, c, -0.206, 0.525, 0.289, 0.098, 0.254, 0.071, 0.022).rotation.z = -0.33;
+    for (let i = 0; i < 2; i++) {
+      const ear = group(head, 0.142 * (i ? 1 : -1), 0.259, 0);
+      ear.name = 'ear' + i;
+      ball(ear, milk, 0, 0.115, 0, 0.083, 0.237, 0.081);
+      ball(ear, 0xffafad, 0, 0.141, 0.041, 0.048, 0.161, 0.044);
+      bake(ear);
+    }
+  }
+}
+function critterMotion(p, q) {
+  const rabbit = q.type === 1,
+    bird = q.type === 3;
+  const joint = (name) => p.getObjectByName(name);
+  const feet = [joint('foot0'), joint('foot1')],
+    arms = [joint('arm0'), joint('arm1')];
+  const ears = [joint('ear0'), joint('ear1')];
+  const head = joint('head'),
+    eyes = joint('eyes'),
+    body = joint('body');
+  return (t, motion, phase, pose, wind = 0) => {
+    const look = (pose?.look || 0) * (q.flip ? -1 : 1);
+    const expression = pose?.express || 0;
+    const scare = pose?.mood === 'scare' ? expression : 0;
+    const greet = pose?.mood === 'greet' ? expression : 0;
+    const interest = pose?.mood === 'treat' ? expression : 0;
+    const rise = Math.sin(phase),
+      bounce = motion * rise * rise;
+    const pulse = Math.sin(t * (bird ? 4.2 : 2.4));
+    head.rotation.y = look * 0.61 + (bird ? 0.34 * Math.tanh(3 * Math.sin(t * 2.19)) : 0.096 * pulse);
+    head.rotation.z = 0.044 * pulse + interest * 0.21 - 0.126 * greet;
+    head.rotation.x = 0.031 * pulse + interest * 0.138 - 0.18 * scare;
+    eyes.scale.y = Math.max(scare, eyelid(t, q.type)) * (1 + 0.17 * scare);
+    const span = stride(p);
+    if (rabbit) {
+      // Both paws land together and stay planted through the short crouch.
+      const u = (phase % Math.PI) / Math.PI;
+      const flight = Math.max(0, (u - 0.24) / 0.76);
+      const hop = Math.sin(Math.PI * flight) * motion;
+      const back = motion * span * (0.12 - u + flight * flight * (3 - 2 * flight));
+      body.position.y = 0.139 * hop + 0.008 * pulse + 0.033 * scare;
+      body.rotation.x = 0.094 * motion * Math.sin(phase * 2) + 0.061 * interest;
+      body.scale.y = 1 - 0.075 * motion * Math.cos(phase * 2);
+      for (let i = 0; i < 2; i++) {
+        feet[i].position.y = 0.082 + hop * 0.127;
+        feet[i].position.z = 0.131 + back;
+        feet[i].rotation.x = 0.28 * hop * Math.cos(flight * Math.PI);
+        ears[i].rotation.x = -0.32 * motion * Math.sin(phase * 2 - 0.91) - 0.36 * scare;
+        ears[i].rotation.z =
+          (i ? -1 : 1) * (0.24 + 0.09 * Math.sin(t * 3.2 + i) + interest * (i ? 0.42 : 0)) + wind * 0.12;
+        arms[i].rotation.z = (i ? 1 : -1) * (0.34 + hop * 0.5 + scare + greet * i * (1.63 + 0.24 * pulse));
+        arms[i].rotation.x = -0.39 * hop - interest * 0.74;
+      }
+    } else if (bird) {
+      const flurry = Math.max(0, Math.sin(t * 1.13)) ** 9;
+      const flap = Math.max(flurry, motion, greet, scare);
+      const lift = (0.5 + Math.sin(t * 24) * 0.5) * flap;
+      body.position.y = 0.008 * pulse + 0.029 * lift;
+      body.rotation.x = 0.041 * pulse + interest * 0.22;
+      for (let i = 0; i < 2; i++) {
+        arms[i].rotation.z = (i ? 1 : -1) * (0.046 + 1.77 * lift);
+        arms[i].rotation.x = -0.33 * lift;
+      }
+    } else {
+      body.position.y = 0.024 * bounce + 0.005 * pulse + 0.028 * scare;
+      body.rotation.z = 0.017 * pulse + 0.151 * rise * motion;
+      body.rotation.y = 0.107 * motion * Math.cos(phase);
+      for (let i = 0; i < 2; i++) {
+        plant(feet[i], phase + i * Math.PI, motion, span, 0.082, 0.131, 0.077);
+        arms[i].rotation.z =
+          (i ? 1 : -1) * (0.34 + bounce * 0.24 + scare + greet * i * (1.57 + 0.26 * Math.sin(t * 9)));
+        arms[i].rotation.x = motion * 0.57 * Math.cos(phase + i * Math.PI) - interest * 0.48;
+      }
+    }
+  };
 }
 export function pine(p, decorated = false, col = 0xc4242a, distant = false) {
   const h = 3.24;
@@ -702,14 +1138,14 @@ function decoration(q, p) {
 // One immutable set of geometries per outfit, independent joints per character.
 const models = new Map();
 export function model(q) {
-  const key = [q.type, q.color, q.wool, q.hat, q.face, q.arm].join();
+  const key = [q.type, q.color, q.wool, q.hat, q.face, q.arm, q.extra || 0].join();
   let entry = models.get(key);
   if (!entry) {
     const base = group();
     if (!q.type) snowman(q, base);
+    else if (q.type < 4) critter(q, base);
     else {
-      if (q.type < 4) critter(q, base);
-      else decoration(q, base);
+      decoration(q, base);
       bake(base);
     }
     entry = { base, refs: 0 };
@@ -720,11 +1156,7 @@ export function model(q) {
   p.scale.x = q.flip ? -1 : 1;
   let animate;
   if (!q.type) animate = animator(p, q);
-  else if (q.type < 3)
-    animate = (t, swing, phase) => {
-      p.position.y = Math.abs(Math.sin(phase)) * swing * 0.147;
-      p.rotation.z = Math.sin(t * 1.81) * 0.018 + Math.sin(phase) * swing * 0.051;
-    };
+  else if (q.type < 4) animate = critterMotion(p, q);
   return {
     p,
     animate,
