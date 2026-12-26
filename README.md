@@ -4,6 +4,8 @@
 
 [План и 28 тикетов](docs/PLAN.md) · [Сопоставление с конструктором «Мой аквариум»](docs/PARITY.md)
 
+[Открыть пример «Вечер во дворе»](https://banddik90-blip.github.io/snowyard/#v3-GtCS0LXRh9C10YAg0LLQviDQtNCy0L7RgNC1AAgEAgIAAQAAACYAAgAWfRs4AAFGGUFUBAOVA40AAEhISAC6VVUAAAAAAAAABQPeBAsAADc3NwDDVVUAAAAAAAAABQOSBCkAAB8fHwCkVVUCAgAAAAAAAARmBF4AADc3NwDEVVUBBgIAAQACAAV4BNMAAFNTUwCrVVUAAAAAAgABAAaXBCgAADMzMwCdVVUCAgEBAAECAQcKBNYAAE1NTQCWVVUDAwAAAAECCATdBTEAADw8PAC0VVUAAAAAAAAA.WzEsMSwxLDQ1LFtbMCwzLjU0LDE0LDAsMS4zLDBdLFstNC41LDIuMSw2LjEsLTEuMiwxLjEsMC4yXSxbNS4zLDEuNTIsNC40MiwyLjg2LDEsLTAuMjhdXSxbWzMsMSwi0J_RgNC-0YTQtdGB0YHQvtGAIl0sWzQsNSwi0JjRgdC60YDQsCJdLFs1LDIsItCh0LjRgNC10L3RjCJdLFs2LDAsItCj0YjQsNGB0YLQuNC6Il1dXQ) с четырьмя именованными жителями, сменой суток и тремя сохранёнными ракурсами. Нажми «Сделать копию», чтобы изменить его у себя.
+
 ![Зимняя сцена](assets/preview.jpg)
 
 Трёхмерный зимний конструктор для компьютера. Требуется WebGL 2. Сайт работает без аккаунта и внешнего сервера данных.
