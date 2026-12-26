@@ -809,7 +809,10 @@ import { invitePanel, readNote } from './invites.js';
   function edit() {
     if (shared) {
       newScene(scene);
-      if (!shared && disk) toast('Копия сохранена в «Моих дворах»');
+      if (!shared && disk) {
+        welcome.markEntered();
+        toast('Копия сохранена в «Моих дворах». Как играть — F1');
+      }
     } else {
       cleanURL();
       watch(false);

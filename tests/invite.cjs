@@ -77,6 +77,21 @@ async (page) => {
     await b.locator('[data-do=edit]').click()
     check(await b.locator('#giftNote').isHidden(), 'Своя копия без записки')
     await b.close()
+    // A friend's very first visit may start with a shared scene, skipping the cover.
+    const visitor = await page.context().browser().newContext()
+    try {
+      const guest = await visitor.newPage()
+      await guest.goto(url)
+      await guest.locator('[data-do=edit]').click()
+      await guest.reload()
+      await guest.locator('#canvas').waitFor()
+      check(
+        !new URL(guest.url()).hash && (await guest.locator('#arrival').isHidden()),
+        'После копирования сразу открыт свой двор',
+      )
+    } finally {
+      await visitor.close()
+    }
     await p.bringToFront()
     await click('Скопировать снимок')
     await p.waitForFunction(async () => (await navigator.clipboard.read())[0].types.includes('image/png'))

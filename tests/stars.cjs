@@ -41,7 +41,14 @@ async (page) => {
       (await p.evaluate(() => localStorage.getItem('snowyard:gallery:2'))) === saved,
       'Сохраняет выбор камеры',
     )
-    const places = () => p.evaluate(() => window.testStars())
+    // The projected positions depend on the camera matrix from the last rendered frame.
+    const places = () =>
+      p.evaluate(
+        () =>
+          new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve(window.testStars()))),
+          ),
+      )
     const first = await places()
     check(first.length === 3, 'Три звезды')
     const find = async (n) => {

@@ -110,13 +110,16 @@ export function createWelcome({ view, restore, openMail, run, popup, helpText, p
     preview(lastLight);
     $('#enterYard').focus({ preventScroll: true });
   }
+  function markEntered() {
+    try {
+      localStorage.setItem(seen, '1');
+    } catch {}
+  }
   function leave() {
     if (!cover.open) return;
     cover.close();
     document.body.classList.remove('welcoming');
-    try {
-      localStorage.setItem(seen, '1');
-    } catch {}
+    markEntered();
     restore();
   }
   $('#enterYard').onclick = leave;
@@ -228,6 +231,7 @@ export function createWelcome({ view, restore, openMail, run, popup, helpText, p
     event,
     stop,
     seenBefore,
+    markEntered,
     get teaching() {
       return step >= 0;
     },
