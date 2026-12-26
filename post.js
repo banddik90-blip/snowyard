@@ -185,7 +185,8 @@ export function createPost({ popup, toast, go, put, coverOpen, night, hunt }) {
       n = state.done;
     const sky = night();
     const i = index ?? (ready ? n : n - 1);
-    const [title, who, text, task, tab, id] = chapters[i];
+    const [title, who, text, goal, tab, id] = chapters[i];
+    const task = tab === 'carrot' && UI.touch() ? 'Коснись снега, чтобы положить морковку.' : goal;
     popup(
       'Зимняя почта',
       `<section id="post">

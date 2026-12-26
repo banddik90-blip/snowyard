@@ -179,5 +179,6 @@ const UI = (() => {
     </div></div>`;
     return { top, dress: choice };
   }
-  return { icon, btn, groups, options, dock, palette, editor };
+  const touch = () => document.documentElement.dataset.input === 'touch';
+  return { touch, icon, btn, groups, options, dock, palette, editor };
 })();

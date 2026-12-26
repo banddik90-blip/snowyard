@@ -177,7 +177,8 @@ export function landscape(scene, renderer) {
   rim.position.set(6, 5, -10);
   scene.add(hemi, sun, rim);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  const shadowSize = UI.touch() ? 1024 : 2048;
+  sun.shadow.mapSize.set(shadowSize, shadowSize);
   Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 0.1, far: 44 });
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.normalBias = 0.015;

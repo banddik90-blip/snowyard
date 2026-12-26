@@ -5,15 +5,66 @@ import { night } from './stars.js';
 import { invitePanel, readNote } from './invites.js';
 (() => {
   'use strict';
+  const touchDevice =
+    matchMedia('(pointer: coarse)').matches ||
+    (navigator.maxTouchPoints > 0 && !matchMedia('(hover: hover)').matches);
   if (
     !document
       .querySelector('#canvas')
-      .getContext('webgl2', { antialias: true, powerPreference: 'high-performance' })
+      .getContext('webgl2', {
+        antialias: true,
+        powerPreference: touchDevice ? 'default' : 'high-performance',
+      })
   ) {
     document.querySelector('#unsupported').hidden = false;
     document.body.classList.add('unsupported');
     return;
   }
+  function fitLayout() {
+    document.documentElement.classList.toggle(
+      'compact',
+      touchDevice || innerWidth < 980 || innerHeight < 600
+    );
+  }
+  const root = document.documentElement;
+  function hints(touch) {
+    root.dataset.input = touch ? 'touch' : 'mouse';
+    for (const el of document.querySelectorAll('button[title*="Ctrl"], [title*="· F"], [data-keytitle]')) {
+      el.dataset.keytitle ??= el.title;
+      el.title = touch ? el.getAttribute('aria-label') : el.dataset.keytitle;
+    }
+  }
+  hints(touchDevice);
+  window.addEventListener(
+    'pointerdown',
+    (e) => {
+      const touch = e.pointerType !== 'mouse';
+      if (touch !== UI.touch()) {
+        hints(touch);
+        welcome.updateHint();
+        view.select(selection, mode);
+      }
+    },
+    true
+  );
+  function fitKeyboard() {
+    const v = window.visualViewport;
+    if (!v || v.scale !== 1) return;
+    root.style.setProperty('--vh', v.height + 'px');
+    root.style.setProperty('--vy', v.offsetTop + 'px');
+    const field = document.activeElement;
+    const editing = field.matches('input:not([type=range],[type=checkbox])');
+    root.classList.toggle('keyboard', editing && v.height < innerHeight - 60);
+    if (editing && root.classList.contains('compact'))
+      requestAnimationFrame(() => field.scrollIntoView({ block: 'nearest' }));
+  }
+  window.visualViewport?.addEventListener('resize', fitKeyboard);
+  window.visualViewport?.addEventListener('scroll', fitKeyboard);
+  document.addEventListener('focusin', fitKeyboard);
+  document.addEventListener('focusout', fitKeyboard);
+  fitLayout();
+  fitKeyboard();
+  window.addEventListener('resize', fitLayout);
   const $ = (s) => document.querySelector(s);
   const { item, backgrounds } = Yard,
     { icon, btn } = UI;
@@ -154,8 +205,10 @@ import { invitePanel, readNote } from './invites.js';
     if (location.search || location.hash) history.replaceState(null, '', location.pathname);
   }
   function replaceScene(next) {
+    cancelSlide();
     view.cancelGesture();
     draft = null;
+    painted = null;
     closeTools();
     scene = Space.arrange(copy(next));
     past = [];
@@ -226,6 +279,7 @@ import { invitePanel, readNote } from './invites.js';
   let mode = 'direct',
     linked = false,
     paintType = null,
+    painted = null,
     brushSize = 0.76,
     brushMode = 'place',
     quantity = 1;
@@ -239,6 +293,9 @@ import { invitePanel, readNote } from './invites.js';
       if (!shared) post.action('carrot', 0);
     },
     bait: (on) => $('[data-do=bait]').setAttribute('aria-pressed', on),
+    zoom: () => welcome.event('zoom'),
+    orbit: () => welcome.event('drag'),
+    rollback,
     choose,
     inspect,
     modify,
@@ -321,12 +378,25 @@ import { invitePanel, readNote } from './invites.js';
     if ($('#residentName')) $('#residentName').value = scene.items[selection].label;
     if (snapping)
       editor.querySelectorAll('input[data-value=x],input[data-value=z]').forEach((n) => (n.step = 25));
+    showEditor();
+  }
+  function showEditor() {
     editor.hidden = false;
+    editor.scrollTop = 0;
+    if (editor.querySelector('[data-do=flip]'))
+      editor
+        .querySelector('.scrollers')
+        .insertAdjacentHTML('beforeend', btn('flip', 'flip', 'Отразить', 'slim flipBelow', true));
+    const bar = editor.querySelector('.actions') || editor.querySelector('.row');
+    bar.lastElementChild.insertAdjacentHTML(
+      'beforebegin',
+      '<button data-do="fold" aria-label="Свернуть панель" aria-expanded="true">⌄</button>'
+    );
   }
   function side(html) {
     editor.className = 'panel edit inspector opposite';
     editor.innerHTML = html;
-    editor.hidden = false;
+    showEditor();
   }
   function config(page = 0) {
     welcome.event('settings');
@@ -337,6 +407,14 @@ import { invitePanel, readNote } from './invites.js';
     closeTools();
     side(Panels.catalog(scene));
   }
+  function rollback() {
+    if (!draft) return;
+    Object.assign(scene, draft);
+    draft = null;
+    painted = null;
+    render();
+    refreshFields();
+  }
   function begin() {
     draft ??= copy(scene);
   }
@@ -344,6 +422,8 @@ import { invitePanel, readNote } from './invites.js';
     if (!draft) return;
     const before = draft;
     draft = null;
+    if (painted !== null) post.action(2, painted);
+    painted = null;
     record(before);
     if (selection >= 0 && !editor.hidden) refreshFields();
   }
@@ -469,7 +549,11 @@ import { invitePanel, readNote } from './invites.js';
     const bar = $('#brushTools');
     bar.hidden = false;
     bar.innerHTML = `<strong>${Space.types[data.type]}</strong><button class="on" data-paint="place">Ставить</button><button data-paint="draw">Кисть</button><button data-paint="erase">Ластик</button><input id="radius" aria-label="Радиус кисти" type="range" min="25" max="300" value="${brushSize * 100}">${btn('close', 'close', 'Готово', 'quiet')}`;
-    toast('Щёлкни по снегу. Shift + клик ставит декор на предмет.');
+    toast(
+      UI.touch()
+        ? 'Коснись снега или предмета, который хочешь украсить.'
+        : 'Щёлкни по снегу. Shift + клик ставит декор на предмет.'
+    );
   }
   function paint(tool, floor, hit, radius, surface) {
     if (!paintType) return;
@@ -494,7 +578,7 @@ import { invitePanel, readNote } from './invites.js';
           q.sx = q.sy = q.sz = Math.round(paintType.size * (0.46 + Math.random() * 0.42));
           q.yaw = Math.round(Math.random() * 360 - 180);
         }
-        if (insert(q, true) >= 0) post.action(2, q.type);
+        if (insert(q, true) >= 0) painted = q.type;
         else if (tool === 'place') toast('Выбери свободное место');
       }
     }
@@ -560,6 +644,60 @@ import { invitePanel, readNote } from './invites.js';
     record(before);
     closeTools();
   }
+  // Don't commit a tentative slider value while the browser is deciding
+  // whether the finger is scrolling the panel or moving the thumb.
+  let slide;
+  function cancelSlide() {
+    if (!slide) return;
+    const { input, original } = slide;
+    slide = null;
+    rollback();
+    input.value = original;
+    if (input.dataset.env) {
+      const out = input.nextElementSibling;
+      out.textContent = original + out.dataset.unit;
+    }
+  }
+  window.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (slide) {
+        cancelSlide();
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      const input = e.target;
+      if (e.pointerType === 'mouse' || !e.isPrimary || !input.matches('#editor input[type=range]')) return;
+      e.preventDefault();
+      if (document.activeElement?.matches('input:not([type=range])')) document.activeElement.blur();
+      input.setPointerCapture(e.pointerId);
+      slide = { input, id: e.pointerId, original: input.value, x: e.clientX, y: e.clientY };
+    },
+    true
+  );
+  function dragSlider(e) {
+    if (slide?.id !== e.pointerId) return;
+    if (e.type === 'pointercancel' || e.type === 'lostpointercapture') return cancelSlide();
+    const { input, x, y } = slide;
+    const dx = Math.abs(e.clientX - x),
+      dy = Math.abs(e.clientY - y);
+    if (!slide.moving && dy > 5 && dy > dx) return cancelSlide();
+    if (e.type === 'pointermove' && !slide.moving && dx < 5) return;
+    slide.moving = true;
+    const rect = input.getBoundingClientRect();
+    const t = (e.clientX - rect.left - 8) / Math.max(1, rect.width - 16);
+    input.value = +input.min + t * (input.max - input.min);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    if (e.type === 'pointerup') {
+      slide = null;
+      commit();
+    }
+  }
+  for (const type of ['pointermove', 'pointerup', 'pointercancel', 'lostpointercapture'])
+    window.addEventListener(type, dragSlider, true);
+  window.addEventListener('blur', cancelSlide);
+  window.addEventListener('resize', cancelSlide);
   document.addEventListener('input', (e) => {
     const el = e.target,
       d = el.dataset;
@@ -706,7 +844,7 @@ import { invitePanel, readNote } from './invites.js';
     image.src = url;
     await image.decode();
     const canvas = document.createElement('canvas');
-    const w = (canvas.width = 1920),
+    const w = (canvas.width = Math.min(1920, Math.round((2048 * image.width) / image.height))),
       h = (canvas.height = Math.round((w * image.height) / image.width));
     const c = canvas.getContext('2d');
     c.fillStyle = '#fffbef';
@@ -782,9 +920,12 @@ import { invitePanel, readNote } from './invites.js';
     if (!watching || wallLocked) return;
     document.body.classList.remove('asleep');
     clearTimeout(sleepTimer);
-    sleepTimer = setTimeout(() => {
-      if (watching && !modal.open && !$('#watchBar :focus-visible')) document.body.classList.add('asleep');
-    }, 3000);
+    sleepTimer = setTimeout(
+      () => {
+        if (watching && !modal.open && !$('#watchBar :focus-visible')) document.body.classList.add('asleep');
+      },
+      UI.touch() ? 6500 : 3000
+    );
   }
   function watch(on) {
     if (on) welcome.stop();
@@ -811,7 +952,11 @@ import { invitePanel, readNote } from './invites.js';
       newScene(scene);
       if (!shared && disk) {
         welcome.markEntered();
-        toast('Копия сохранена в «Моих дворах». Как играть — F1');
+        toast(
+          UI.touch()
+            ? 'Копия в «Моих дворах». Подсказки — под знаком вопроса.'
+            : 'Копия сохранена в «Моих дворах». Как играть — F1'
+        );
       }
     } else {
       cleanURL();
@@ -821,6 +966,7 @@ import { invitePanel, readNote } from './invites.js';
   function popup(title, body, close = 'dismiss') {
     modal.innerHTML = `<div class="row"><h2 id="modalName">${title}</h2>${btn(close, 'close', 'Закрыть', 'quiet')}</div>${body}`;
     if (!modal.open) modal.showModal();
+    modal.scrollTop = 0;
   }
   function gallery(full = false) {
     closeTools();
@@ -1005,6 +1151,13 @@ import { invitePanel, readNote } from './invites.js';
     link: copyLink,
     dismiss: () => modal.close(),
     close: closeTools,
+    fold: () => {
+      const folded = editor.classList.toggle('folded');
+      const b = editor.querySelector('[data-do=fold]');
+      b.setAttribute('aria-expanded', !folded);
+      b.setAttribute('aria-label', folded ? 'Развернуть панель' : 'Свернуть панель');
+      b.textContent = folded ? '⌃' : '⌄';
+    },
     reset: resetView,
     undo: () => historyStep(true),
     redo: () => historyStep(false),
@@ -1041,7 +1194,7 @@ import { invitePanel, readNote } from './invites.js';
       render();
       record(before);
       list();
-      toast('Убрано · ' + ids.size + '. Вернуть — Ctrl + Z');
+      toast('Убрано · ' + ids.size + (UI.touch() ? '. Верни стрелкой «Отменить».' : '. Вернуть — Ctrl + Z'));
     },
     nextKind: () => {
       const i = +$('#hero').value;
@@ -1076,7 +1229,10 @@ import { invitePanel, readNote } from './invites.js';
     },
     card: () => photo('card'),
     bait: () => {
-      if (view.bait()) toast('Щёлкни по снегу, чтобы положить морковку');
+      if (view.bait())
+        toast(
+          UI.touch() ? 'Коснись снега, чтобы угостить соседей.' : 'Щёлкни по снегу, чтобы положить морковку'
+        );
     },
     export: downloadYard,
     import: () => $('#importFile').click(),
@@ -1150,6 +1306,13 @@ import { invitePanel, readNote } from './invites.js';
       record(before);
       modal.close();
       toast('Ракурс сохранён');
+      return;
+    }
+    if (d.step) {
+      const input = b.closest('.meter').querySelector('input');
+      input.stepUp(+d.step);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      commit();
       return;
     }
     if (d.do) commands[d.do]?.(b.closest('.slot')?.dataset.key);
@@ -1247,6 +1410,7 @@ import { invitePanel, readNote } from './invites.js';
   window.addEventListener(
     'pointerdown',
     (e) => {
+      if (watching && e.pointerType !== 'mouse') wake();
       if (wallLocked) {
         wallLocked = false;
         wake();
@@ -1256,6 +1420,14 @@ import { invitePanel, readNote } from './invites.js';
     true
   );
   window.addEventListener('pointermove', wake, { passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      cancelSlide();
+      view.cancelGesture();
+      commit();
+      clearTimeout(previewTimer);
+    } else wake();
+  });
   document.addEventListener('fullscreenchange', updateFull);
   window.addEventListener('hashchange', () => {
     welcome.leave();
@@ -1352,7 +1524,8 @@ import { invitePanel, readNote } from './invites.js';
           return;
         }
         choose(i);
-        $('#residentName')?.select();
+        if (!UI.touch()) $('#residentName')?.select();
+        else $('#residentName')?.scrollIntoView({ block: 'nearest' });
         return;
       }
       showTab(t);

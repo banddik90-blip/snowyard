@@ -24,38 +24,49 @@ const lessons = [
     'Зажми левую кнопку мыши на небе и потяни. Правая кнопка сдвигает камеру.',
     '#canvas',
     'drag',
+    'Проведи пальцем по небу, чтобы облететь двор. Два пальца вместе сдвигают камеру.',
   ],
   [
     'Подойди поближе',
     'Прокрути колёсико над двором. Вернуться к общему виду можно клавишей F.',
     '#canvas',
     'zoom',
+    'Разведи два пальца, чтобы приблизиться. Сведи их, чтобы увидеть больше.',
   ],
   [
     'Выбери снеговика',
     'Щёлкни по снеговику или добавь его на панели внизу. Выбранный герой остановится.',
     '[data-tab="0"]',
     'pick',
+    'Коснись снеговика или добавь его внизу. Выбранный герой остановится.',
   ],
   [
     'Примерь наряд',
     'Открой «Вид» и смени шапку. Героя можно перетащить мышью, а с Alt — повернуть.',
     '#editor',
     'modify',
+    'Во вкладке «Вид» смени шапку. Перетаскивай героя пальцем. Для разворота открой «Поворот».',
   ],
   [
     'Настрой двор',
     'Нажми верхнюю кнопку слева. Там размер двора, рельеф, свет и ветер. Справа находятся пауза и камера.',
     '[data-do="setup"]',
     'settings',
+    'Закрой карточку крестиком и нажми на ползунки слева. Там размер двора, снег, свет и ветер.',
   ],
   [
     'Пригласи друзей',
     'Нажми «Поделиться». Там можно скопировать ссылку или отправить приглашение с фотографией двора.',
     '[data-do="share"]',
     'share',
+    'Нажми жёлтую кнопку со стрелкой вверху. Отправь ссылку или скачай открытку для друзей.',
   ],
 ];
+const touchHelp = `<p><strong>Камера.</strong> Веди пальцем по фону. Двигай два пальца вместе для сдвига. Сведи их для общего плана или разведи для крупного. Кнопка «Общий вид» вернёт камеру.</p>
+<p><strong>Герой.</strong> Коснись его, чтобы остановить. Перетащи по снегу. Во вкладке «Поворот» веди по герою вбок. «Место» меняет положение, «Размер» — ширину X, высоту Y и глубину Z. Подстрой значения кнопками − и +. Стрелка рядом с крестиком сворачивает панель.</p>
+<p><strong>Декор.</strong> Включи «Кисть» и выбери предмет. В режиме «Ставить» коснись снега или другого предмета. Ластик убирает декор. Стрелки «Отменить» и «Повторить» управляют историей.</p>
+<p><strong>Прогулка.</strong> Нажми треугольник вверху. Коснись снеговика для броска снежка. Выбери морковку и коснись снега. Если кнопки исчезли, коснись неба.</p>
+<p><strong>Сохранение.</strong> Двор остаётся в этом браузере. Нажми на название, чтобы открыть галерею. Перенести работу на другое устройство можно ссылкой или файлом.</p>`;
 const topics = [
   [
     'Снеговики',
@@ -95,6 +106,11 @@ export function createWelcome({ view, restore, openMail, run, popup, helpText, p
   }
   function position() {
     if (!cover.open) return;
+    if (innerHeight >= innerWidth) {
+      const distance = Math.max(6.6, (6.1 * innerHeight) / innerWidth);
+      view.recall([1.37, 1.9, distance, 1.37, 1, 0]);
+      return;
+    }
     const distance = Math.max(6.7, 10.7 / (innerWidth / innerHeight));
     const shift = 1.28 - Math.min(2.6, ((distance * innerWidth) / innerHeight) * 0.116);
     view.recall([shift, 1.97, distance, shift, 1.43, 0]);
@@ -107,6 +123,12 @@ export function createWelcome({ view, restore, openMail, run, popup, helpText, p
     prepare();
     document.body.classList.add('welcoming');
     cover.showModal();
+    cover.querySelector('p').textContent = UI.touch()
+      ? 'Коснись снеговика, наряди его и позови друзей в гости.'
+      : 'Слепи снеговика, укрась свой зимний двор и позови друзей в гости.';
+    $('#learnYard svg').innerHTML = UI.touch()
+      ? '<path d="M8 12V5a2 2 0 0 1 4 0v5l6 2a3 3 0 0 1 2 3l-1 6H9l-6-7a2 2 0 0 1 3-2l2 2Z"/>'
+      : '<rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 7v3"/>';
     preview(lastLight);
     $('#enterYard').focus({ preventScroll: true });
   }
@@ -146,7 +168,8 @@ export function createWelcome({ view, restore, openMail, run, popup, helpText, p
     if (i < 0 || i >= lessons.length) return;
     step = i;
     lesson.hidden = false;
-    const [title, desc, selector] = lessons[i];
+    const [title, original, selector, , gesture] = lessons[i];
+    const desc = UI.touch() ? gesture : original;
     lesson.dataset.step = i + 1;
     lesson.innerHTML = `<div aria-live="polite"><small>Шаг ${i + 1} из ${lessons.length}</small><h2>${title}</h2><p>${desc}</p></div>
       <div class="lessonControls"><button aria-label="Завершить обучение">Закончить</button>${i ? '<button data-prev>Назад</button>' : ''}<button data-next>${i === lessons.length - 1 ? 'Готово' : 'Далее →'}</button></div>`;
@@ -162,6 +185,11 @@ export function createWelcome({ view, restore, openMail, run, popup, helpText, p
   }
   function event(kind) {
     if (lessons[step]?.[3] === kind) show(step + 1);
+  }
+  function updateHint() {
+    if (step < 0) return;
+    const [, mouse, , , touch] = lessons[step];
+    lesson.querySelector('p').textContent = UI.touch() ? touch : mouse;
   }
   const canvas = $('#canvas');
   canvas.addEventListener('pointerdown', (e) => {
@@ -189,9 +217,9 @@ export function createWelcome({ view, restore, openMail, run, popup, helpText, p
       'Как играть',
       `<div id="guide">
       <div class="helpLaunch"><button class="primary" data-learn>Пройти обучение</button><button class="secondary" data-welcome>Экран приветствия</button></div>
-      <div class="mouseKeys"><div><b>Левая кнопка</b>Обзор и перенос</div><div><b>Колёсико</b>Приближение</div><div><b>Правая кнопка</b>Сдвиг камеры</div></div>
+      <div class="mouseKeys">${UI.touch() ? '<div><b>Палец</b>Обзор и перенос</div><div><b>Разведи</b>Приближение</div><div><b>Два пальца</b>Сдвиг камеры</div>' : '<div><b>Левая кнопка</b>Обзор и перенос</div><div><b>Колёсико</b>Приближение</div><div><b>Правая кнопка</b>Сдвиг камеры</div>'}</div>
       <input type="search" aria-label="Найти действие" placeholder="Найти действие или настройку" id="helpSearch">
-      <div id="guideRoutes"></div><details><summary>Мышь, клавиши и игры во дворе</summary>${helpText}<p>F1 открывает эту справку. Свернуть обучение можно клавишей Esc.</p></details>
+      <div id="guideRoutes"></div><details>${UI.touch() ? '<summary>Жесты и игры во дворе</summary>' + touchHelp : `<summary>Мышь, клавиши и игры во дворе</summary>${helpText}<p>F1 открывает эту справку. Свернуть обучение можно клавишей Esc.</p>`}</details>
     </div>`
     );
     $('[data-learn]').onclick = startLesson;
@@ -201,7 +229,14 @@ export function createWelcome({ view, restore, openMail, run, popup, helpText, p
     const fold = (t) => t.trim().toLowerCase().replaceAll('ё', 'е');
     function list() {
       routes.replaceChildren();
-      for (const [name, note, action] of topics) {
+      for (const [name, original, action] of topics) {
+        const note =
+          (UI.touch() &&
+            {
+              snow: 'Коснись героя, чтобы сменить шапку или шарф.',
+              views: 'Ракурсы и сетка. Для сброса нажми «Общий вид».',
+            }[action]) ||
+          original;
         if (!fold(name + ' ' + note).includes(fold(field.value))) continue;
         const b = document.createElement('button');
         b.innerHTML = '<b>' + name + '</b><span>' + note + '</span>';
@@ -222,7 +257,7 @@ export function createWelcome({ view, restore, openMail, run, popup, helpText, p
       }
     };
     list();
-    field.focus();
+    if (!UI.touch()) field.focus();
   }
   return {
     open,
@@ -231,6 +266,7 @@ export function createWelcome({ view, restore, openMail, run, popup, helpText, p
     event,
     stop,
     seenBefore,
+    updateHint,
     markEntered,
     get teaching() {
       return step >= 0;

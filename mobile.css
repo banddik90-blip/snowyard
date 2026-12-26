@@ -1,0 +1,298 @@
+/* Compact layout follows the space available. Input hints follow the last pointer. */
+:root {
+  --north: max(8px, env(safe-area-inset-top, 0px));
+  --south: max(10px, env(safe-area-inset-bottom, 0px));
+  --west: max(8px, env(safe-area-inset-left, 0px));
+  --east: max(8px, env(safe-area-inset-right, 0px));
+}
+.compact {
+  --edge: 8px;
+  --bottom: var(--south);
+  --dock: 68px;
+  -webkit-text-size-adjust: 100%;
+}
+.compact button { min-height: 44px; touch-action: manipulation }
+.compact .skies button { padding: 0 14px }
+.compact .letterTease { bottom: var(--south); left: calc(var(--west) + 10px); font-size: 14px; gap: 10px }
+.compact .skies { bottom: var(--south); right: var(--east); padding: 3px }
+.compact .coverText { left: max(5%, var(--west)); width: 52%; top: 42% }
+.compact #arrival .coverText p { font-size: clamp(14px, 2.2vw, 21px); margin: 4dvh 0 }
+.compact #arrival .coverButtons { gap: 8px }
+.compact #arrival .coverButtons button { font-size: clamp(14px, 2vw, 18px); padding: 0 12px; height: clamp(44px, 7dvh, 58px) }
+@media (orientation: portrait), (max-width: 550px) and (min-height: 450px) {
+  .compact #arrival {
+    background: linear-gradient(#102363ab, transparent 34%, transparent 58%, #112c71da 79%, #101f59);
+    overflow: auto;
+  }
+  .compact .coverText {
+    inset: var(--north) var(--east) var(--south) var(--west);
+    width: auto;
+    transform: none;
+    text-align: center;
+    padding-top: 3dvh;
+  }
+  .compact #coverTitle { font-size: min(13.5vw, 8dvh); transform-origin: center }
+  .compact #coverTitle br { display: none }
+  .compact #coverTitle span::before { content: ' ' }
+  .compact #coverTitle svg { width: .44em }
+  .compact #arrival .coverText p { font-size: clamp(15px, 2.6dvh, 23px); margin: 2dvh auto; width: min(96%, 21em) }
+  .compact #arrival .coverButtons { position: absolute; bottom: calc(96px + 1.8dvh); width: 100%; justify-content: center }
+  .compact #arrival .coverButtons button { padding: 0 clamp(9px, 3vw, 22px); font-size: clamp(14px, 4vw, 19px); gap: 5px }
+  .compact .letterTease, .compact .skies { left: 50%; transform: translateX(-50%); right: auto }
+  .compact #arrival .letterTease { bottom: calc(var(--south) + 51px); justify-content: center; width: 88% }
+  .compact #arrival .letterTease:active { transform: translateX(-50%) scale(.98) }
+  .compact .skies button { font-size: clamp(14px, 3.8vw, 17px) }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  .compact .skies button { font-size: 13px; padding: 0 10px }
+  .compact .letterTease { font-size: 13px }
+  .compact #arrival .coverText p { margin: 3dvh 0 }
+  .compact #coverTitle { font-size: min(9vw, 14dvh) }
+  .compact #arrival .coverButtons button { font-size: 14px; padding: 0 10px }
+}
+@media (orientation: landscape) and (max-width: 620px) {
+  .compact .letterTease { gap: 7px; left: var(--west); white-space: normal; max-width: 36% }
+  .compact #coverTitle br, .compact .coverButtons svg { display: none }
+  .compact #coverTitle span::before { content: ' ' }
+  .compact #coverTitle { font-size: 6vw }
+  .compact #arrival .coverButtons button { padding: 0 7px }
+}
+
+/* Editor chrome */
+.compact :is(header, nav, #watchBar) { left: var(--west); right: var(--east) }
+.compact header, .compact #watchBar { top: var(--north) }
+.compact #brand { font-size: 19px; max-width: 39vw; letter-spacing: -.5px; gap: 5px }
+.compact #mascot { width: 40px }
+.compact .top { gap: 5px }
+.compact :is(.top button, aside button, .rounds button, .quiet, .actions button, .objectRow button) {
+  min-width: 44px; height: 44px; padding: 0;
+}
+.compact .top button { width: 44px }
+.compact .top span, .compact #cameraRail :is([data-do=closer],[data-do=farther]) { display: none }
+.compact aside.edit { top: calc(50% - 35px); gap: 4px; padding: 4px }
+.compact #rail { left: var(--west) }
+.compact #cameraRail { right: var(--east) }
+.compact .rounds { bottom: 0; gap: 5px }
+.compact #dock { width: min(100%, 500px); padding: 4px; gap: 0; border-radius: 22px }
+.compact #dock button { width: 19%; height: 56px; gap: 2px; font-size: clamp(11px, 3.2vw, 14px) }
+.compact #dock button:first-child { width: 24% }
+.compact button, .compact select { flex-shrink: 0 }
+.compact .panel, .compact dialog { overscroll-behavior: contain }
+.compact :is(input:not([type=range]), select, .check, summary) { min-height: 44px; font-size: 16px !important }
+.compact .check input { min-width: 22px; min-height: 22px }
+.compact input { -webkit-user-select: text; user-select: text }
+.compact #meter { top: calc(var(--north) + 52px); left: var(--west) }
+.compact #toast { top: calc(var(--north) + 52px); font-size: 14px; padding: 9px 14px }
+.compact #palette, .compact #palette.hasTools, .compact #palette.hasTools:has(#group) {
+  left: var(--west); right: var(--east); transform: none; margin: auto;
+  bottom: calc(var(--south) + 76px); min-width: 0; max-width: 820px; width: auto;
+  max-height: calc(100dvh - var(--north) - var(--south) - 130px);
+  padding: 8px; overflow-y: auto;
+}
+.compact #palette.hasTools { display: block }
+.compact .paletteTools { position: static; flex-wrap: wrap; gap: 4px; margin-right: 47px }
+.compact .paletteTools > * { min-width: 0; flex: 1 }
+.compact #search { width: 70px; flex: 1 0 64px }
+.compact .paletteTools :is([data-do=more],[data-do=less]) { flex: 0 0 44px; font-size: 20px }
+.compact .paletteTools #quantity { flex: 0 0 20px; text-align: center }
+.compact .paletteTools :is(#group,#startSize) { flex: 1 0 78px; padding: 2px }
+.compact .paletteTools :is([data-do=list],#brushToggle) { flex: 1 0 75px; padding: 0 4px }
+.compact #palette .strip { min-height: 0; margin: auto; overscroll-behavior-x: contain }
+.compact #palette .strip button { height: 80px }
+.compact #brushTools {
+  bottom: calc(var(--south) + 76px); left: var(--west); right: var(--east);
+  margin: auto; width: auto; max-width: 600px; transform: none; padding: 7px; gap: 4px; flex-wrap: wrap;
+}
+.compact #brushTools input { flex: 1; height: 44px }
+.compact #brushTools button { padding: 4px 8px }
+.compact #emptyYard, .compact #giftNote {
+  white-space: normal; max-width: min(94vw, 520px); width: max-content; padding: 8px; font-size: 14px;
+}
+.compact #giftNote { bottom: var(--south); max-height: 33dvh; overflow-y: auto; align-items: flex-start }
+.compact #giftNote button { width: 44px; position: sticky; top: 0 }
+.compact body:not(.watching) #giftNote, .compact #emptyYard { bottom: calc(var(--south) + 132px) }
+.compact #emptyYard button { padding: 6px 10px }
+.compact body:has(:is(#palette,#editor,#brushTools):not([hidden])) #giftNote { display: none }
+.compact #editor.inspector {
+  top: auto; left: var(--west); right: var(--east); bottom: var(--south);
+  max-width: none; width: auto; transform: none; max-height: 48dvh;
+  padding: 0 10px 10px; border-radius: 21px; scroll-padding-top: 55px;
+}
+.compact #editor .row {
+  position: sticky; top: 0; padding-block: 4px; z-index: 1; background: var(--paper); gap: 3px;
+}
+.compact #editor .actions { gap: 2px }
+.compact #editor h2 { font-size: 16px; line-height: 1.1; overflow-wrap: anywhere }
+.compact #editor .sections { margin-top: 4px; padding: 2px }
+.compact #editor .sections button { font-size: 13px; padding: 4px 2px; min-width: 44px }
+.compact #editor .choices:not(.extra) { flex-wrap: wrap; justify-content: start; gap: 3px }
+.compact #editor .choices button { min-width: 44px; white-space: normal }
+.compact #editor .choices:not(.extra) button { flex: 1 0 44px }
+.compact #editor .meter { height: auto; min-height: 50px; gap: 3px; flex-wrap: wrap }
+.compact #editor .meter span { width: 29% }
+.compact #editor .meter output { width: 52px }
+.compact #editor .meter input { flex: 1; height: 44px }
+.compact #editor .meter button { width: 44px; color: var(--blue); background: var(--tint); font-size: 21px }
+.compact .setting select { width: 53%; padding-inline: 3px }
+.compact #editor .outfit button, .compact #editor .manage button { white-space: normal; padding: 5px }
+[data-do=fold], .meter button { display: none }
+.compact [data-do=fold], .compact .meter button { display: inline-flex }
+.compact [data-do=fold] { width: 44px; background: var(--tint); color: var(--blue); font-size: 21px }
+.compact #editor.folded > :not(.row), .compact #editor.folded .actions button:not([data-do=close],[data-do=fold]) { display: none }
+.compact #editor.folded { padding-bottom: 0 }
+.compact #editor.folded .row { justify-content: space-between }
+@media (min-width: 760px) {
+  .compact .top button { width: auto; padding: 0 13px }
+  .compact .top span { display: inline }
+  .compact #brand { max-width: 30vw; font-size: 23px }
+  .compact #emptyYard { bottom: calc(var(--south) + 84px) }
+}
+@media (max-width: 759px) {
+  .compact #brand { max-width: calc(100vw - var(--east) - var(--west) - 198px) }
+  .compact .rounds { bottom: 76px }
+  .compact :is(#emptyYard span, body:has(:is(#palette,#brushTools):not([hidden])) .rounds) { display: none }
+}
+@media (max-width: 739px) and (orientation: portrait), (max-width: 559px) {
+  .compact body:has(#editor:not([hidden])) nav { bottom: calc(var(--south) + 48dvh + 7px) }
+  .compact body:has(#editor.folded:not([hidden])) nav { bottom: calc(var(--south) + 61px) }
+  .compact body:has(#editor:not([hidden])) #dock, .compact body:has(#editor:not([hidden])) aside { display: none }
+  .compact body:has(#editor:not([hidden])) .rounds { bottom: 0 }
+  .compact body:has(#palette:not([hidden])) aside { display: none }
+}
+@media (min-width: 740px), (min-width: 560px) and (orientation: landscape) {
+  .compact #editor.inspector {
+    top: calc(var(--north) + 52px); bottom: calc(var(--south) + 76px); width: clamp(294px, 43vw, 380px);
+    height: fit-content; max-height: calc(100dvh - var(--north) - var(--south) - 128px);
+  }
+  .compact #editor.inspector.opposite { left: auto }
+  .compact #editor.inspector:not(.opposite) { right: auto }
+  .compact body:has(#editor:not([hidden]).opposite) #cameraRail,
+  .compact body:has(#editor:not([hidden]):not(.opposite)) #rail { display: none }
+}
+@media (max-width: 759px) and (orientation: landscape) and (min-width: 560px) {
+  .compact #dock { width: calc(100% - 206px) }
+  .compact .rounds { bottom: 0 }
+  .compact :is(#palette, #palette.hasTools) { max-height: calc(100dvh - var(--north) - var(--south) - 125px) }
+}
+@media (max-height: 410px) {
+  .compact aside.edit { top: calc(50% - 10px) }
+  .compact body:has(:is(#palette,#brushTools):not([hidden])) aside { display: none }
+}
+@media (max-width: 384px) {
+  .compact .top [data-do=gallery] { display: none }
+  .compact #brand { max-width: calc(100vw - 172px) }
+  .compact #editor .actions { gap: 0 }
+  .compact #editor h2 { font-size: 14px }
+  .compact #editor .sections button { font-size: 12px }
+  .compact #editor .meter span { width: 28% }
+  .compact #editor .meter output { width: 49px; font-size: 12px }
+}
+
+/* Popovers and text entry follow the visible area above the keyboard. */
+.compact #modal, .compact #modal:has(#invite) {
+  position: fixed; inset: calc(var(--vy, 0px) + var(--north)) var(--east)
+    calc(100% - var(--vy, 0px) - var(--vh, 100dvh) + var(--south)) var(--west);
+  max-height: calc(var(--vh, 100dvh) - var(--north) - var(--south));
+  max-width: calc(100% - var(--west) - var(--east)); padding: 0 14px 14px;
+  scroll-padding-top: 60px;
+}
+.compact #modal > .row:first-child {
+  position: sticky; top: 0; z-index: 1; background: var(--paper); padding: 8px 0; margin-bottom: 4px;
+}
+.compact #modal button { white-space: normal; height: auto; padding: 7px 10px }
+.compact #modal .slot { gap: 1px; padding: 2px }
+.compact #modal .slot button { padding: 3px }
+.compact #modal .slot img { width: 44px }
+.compact #post article { padding: 14px }
+.compact .postCount { gap: 5px; flex-wrap: wrap }
+.compact #post .night { flex-wrap: wrap; padding: 10px; gap: 8px }
+.compact #post .night > div:last-child { flex: 1 0 134px }
+.compact #invite { gap: 14px }
+.compact #invite button { font-size: 14px }
+.compact #invite .fileTypes button { padding-inline: 5px }
+.compact #invite #feedback:not(:empty) {
+  position: sticky; bottom: 0; padding: 9px; background: var(--tint); border-radius: 12px;
+}
+.compact #guideRoutes { max-height: none }
+.compact .helpLaunch button { font-size: 14px }
+.compact .mouseKeys { gap: 4px }
+.compact #hunt {
+  bottom: var(--south); width: max-content; max-width: 94%; flex-wrap: wrap;
+  white-space: normal; font-size: 14px; justify-content: center; gap: 6px; padding: 6px 12px;
+}
+.compact #hunt span { text-align: center }
+.compact #watchBar { gap: 5px; flex-wrap: wrap; justify-content: center }
+.compact #watchBar select.glass { max-width: 46%; min-width: 0; padding: 0 5px; width: auto }
+.compact #watchBar button.glass { width: 44px; height: 44px }
+.compact #watchBar [data-do=edit] { padding: 0 11px }
+.compact #lesson {
+  top: calc(var(--north) + 52px); width: min(94%, 342px); padding: 9px 13px;
+  font-size: 14px; max-height: 42dvh; overflow-y: auto;
+}
+.compact #lesson h2 { font-size: 17px; display: inline; margin-left: 9px }
+.compact .lessonControls { gap: 6px; margin-top: 3px }
+.compact .lessonControls button { padding: 4px 8px }
+.compact body:has(#lesson:not([hidden])) aside { top: 56% }
+@media (max-width: 739px) and (orientation: portrait), (max-width: 559px) {
+  .compact body #lesson:not([hidden]) { left: 50%; width: min(94%, 400px); max-height: 33dvh }
+  .compact body:has(#lesson:not([hidden])) .rounds { display: none }
+  .compact body:has(#lesson:not([hidden])) #editor.inspector { max-height: 49dvh }
+}
+@media (orientation: landscape) and (max-height: 600px) {
+  .compact body #lesson:not([hidden]) {
+    top: calc(var(--north) + 49px); max-height: calc(100dvh - var(--north) - var(--south) - 128px);
+    left: var(--west); transform: none; width: min(46vw, 310px); padding: 7px; font-size: 13px;
+  }
+  .compact body:has(#editor:not([hidden]):not(.opposite)) #lesson:not([hidden]) { right: var(--east); left: auto }
+  .compact body:has(#lesson:not([hidden])) #rail { display: none }
+  .compact body:has(#lesson[data-step="5"]:not([hidden])) #rail { display: flex; top: 45% }
+  .compact body:has(#lesson[data-step="5"]:not([hidden])) #lesson { right: var(--east); left: auto }
+  .compact #hunt { max-width: calc(100% - var(--west) - var(--east)) }
+}
+@media (max-width: 700px) {
+  .compact #invite { grid-template-columns: 1fr }
+  .compact .shareShot { max-height: 22dvh }
+  .compact #watchBar select.glass { order: -2; max-width: 46%; flex: 1 1 40% }
+  .compact #watchBar [data-do=edit] { order: -1 }
+  .compact #watchBar:has(#hero:not([hidden])) [data-do=edit] { order: 2 }
+}
+@media (max-width: 380px) {
+  .compact .baubles { grid-template-columns: repeat(4, 1fr) }
+}
+.compact.keyboard :is(#editor.inspector, #palette, #palette.hasTools:has(#group)) {
+  inset: auto var(--east) calc(100% - var(--vh) - var(--vy) + 3px) var(--west);
+  max-height: calc(var(--vh) - 8px); margin: auto;
+}
+.compact.keyboard #editor .row, .compact.keyboard #modal > .row:first-child { position: static }
+.compact.keyboard #lesson { display: none }
+
+.compact .letterTease { transition: none }
+@container (max-width: 316px) {
+  .compact #editor .row:has(.actions) h2 { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+  .compact #editor .row:has(.actions) [data-do=flip] { display: none }
+  .compact #editor .row .actions { gap: 0 }
+}
+.flipBelow { display: none }
+.compact #editor.inspector { container-type: inline-size }
+@container (max-width: 316px) {
+  .compact #editor .flipBelow { display: inline-flex; margin-top: 6px }
+}
+@media (max-width: 380px) {
+  .compact #brand { font-size: 15px; gap: 2px }
+  .compact #mascot { width: 31px }
+  .compact #yardName { white-space: normal; text-align: left; line-height: 1.05; max-height: 44px; padding: 3px 0; overflow-wrap: anywhere }
+  .compact .paletteTools #group { flex-basis: 110px }
+  .compact .paletteTools #startSize { flex-basis: 73px }
+  .compact #search { flex-basis: 88px }
+  .compact .paletteTools { margin-right: 0; padding-right: 46px; gap: 3px }
+}
+
+.meter input { touch-action: pan-y }
+.compact #editor .meter button { border-radius: 12px }
+.compact #editor [data-do=fold] { border-radius: 50% }
+@media (min-width: 560px) and (max-width: 970px) and (orientation: landscape) {
+  .compact .paletteTools #group { flex-basis: 114px }
+  .compact .paletteTools #search { flex-basis: 83px }
+  .compact .paletteTools #startSize { flex-basis: 72px }
+  .compact #dock { max-width: calc(100% - 204px) }
+}

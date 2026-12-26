@@ -194,10 +194,10 @@ body.welcoming :is(.edit, #toast, #meter) {
   right: calc(var(--edge) + 60px);
 }
 @media (max-width: 1240px) {
-  body:has(#editor.inspector:not([hidden]):not(.opposite)) #lesson {
+  html:not(.compact) body:has(#editor.inspector:not([hidden]):not(.opposite)) #lesson {
     left: 66%;
   }
-  body:has(#editor.inspector.opposite:not([hidden])) #lesson {
+  html:not(.compact) body:has(#editor.inspector.opposite:not([hidden])) #lesson {
     left: 34%;
   }
 }

@@ -130,11 +130,12 @@ function settle(m, s, x, z, y, pad) {
   m.quaternion.setFromUnitVectors(point(0, 1, 0), point(-ax, 1, -az).normalize());
 }
 export function createView(canvas, events) {
+  const mobile = UI.touch();
   const renderer = new T.WebGLRenderer({
     canvas,
     antialias: true,
     alpha: false,
-    powerPreference: 'high-performance',
+    powerPreference: mobile ? 'default' : 'high-performance',
   });
   renderer.outputColorSpace = T.SRGBColorSpace;
   renderer.shadowMap.type = T.PCFSoftShadowMap;
@@ -151,8 +152,9 @@ export function createView(canvas, events) {
   orbit.maxDistance = 30;
   orbit.screenSpacePanning = false;
   orbit.zoomSpeed = 1.22;
-  let quality = Number(localStorageSafe('yard:quality', 1)),
-    fps = Number(localStorageSafe('yard:fps', 60));
+  const economical = mobile && (navigator.deviceMemory <= 4 || navigator.hardwareConcurrency <= 4);
+  let quality = Number(localStorageSafe('yard:quality', economical ? 0 : 1)),
+    fps = Number(localStorageSafe('yard:fps', mobile ? 30 : 60));
   if (![0, 1, 2].includes(quality)) quality = 1;
   if (![30, 60, 144, 0].includes(fps)) fps = 60;
   if (new URLSearchParams(location.search).has('safe')) {
@@ -166,20 +168,45 @@ export function createView(canvas, events) {
       return def;
     }
   }
+  let general = false;
+  const panel = document.querySelector('#editor');
+  function frameEditor() {
+    const compact = document.documentElement.classList.contains('compact');
+    if (!compact || panel.hidden || panel.classList.contains('folded')) {
+      if (cam.view?.enabled) cam.clearViewOffset();
+      return;
+    }
+    const rect = panel.getBoundingClientRect();
+    const sheet = rect.width > innerWidth * 0.7;
+    const dx = sheet ? 0 : (rect.left > innerWidth / 3 ? 1 : -1) * rect.width * 0.42;
+    cam.setViewOffset(innerWidth, innerHeight, dx, sheet ? rect.height * 0.43 : 0, innerWidth, innerHeight);
+  }
+  new ResizeObserver(frameEditor).observe(panel);
   function resize() {
+    if (cam.view?.enabled) cam.clearViewOffset();
     cam.aspect = innerWidth / innerHeight;
     cam.updateProjectionMatrix();
+    const limit = mobile
+      ? Math.sqrt([700000, 1250000, 2400000][quality] / (innerWidth * innerHeight))
+      : Infinity;
     renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio * [0.68, 1, 1.3][quality], [0.87, 1.45, 2][quality])
+      Math.min(devicePixelRatio * [0.68, 1, 1.3][quality], [0.87, 1.45, 2][quality], limit)
     );
     renderer.setSize(innerWidth, innerHeight, false);
-    renderer.shadowMap.enabled = quality > 0;
-    world.traverse((o) => {
-      if (o.material) o.material.needsUpdate = true;
-    });
+    if (renderer.shadowMap.enabled !== quality > 0) {
+      renderer.shadowMap.enabled = quality > 0;
+      world.traverse((o) => {
+        if (o.material) o.material.needsUpdate = true;
+      });
+    }
+    if (general) reset();
+    frameEditor();
   }
   resize();
-  window.addEventListener('resize', resize);
+  window.addEventListener('resize', () => {
+    cancelGesture();
+    resize();
+  });
   const ray = new T.Raycaster(),
     actors = [],
     cursor = new T.Vector2();
@@ -273,6 +300,7 @@ export function createView(canvas, events) {
     return [...cam.position.toArray(), ...orbit.target.toArray()].map((v) => Math.round(v * 10000) / 10000);
   }
   function recall(values) {
+    general = false;
     cameraMode(0);
     orbit.enableDamping = false;
     orbit.update();
@@ -311,6 +339,7 @@ export function createView(canvas, events) {
   });
 
   function reset() {
+    general = true;
     const dist = Math.max(s.depth * 0.35 + 8.8, (s.width * 0.91 * 1.72) / Math.min(2.1, cam.aspect));
     orbit.target.set(0, 1.3, 0);
     cam.position.set(0, 1.3 + dist * 0.105, dist);
@@ -468,7 +497,7 @@ export function createView(canvas, events) {
     drawMarks();
   }
   function syncGizmo() {
-    if (index < 0 || mode === 'direct' || watch) {
+    if (index < 0 || mode === 'direct' || watch || UI.touch()) {
       gizmo.detach();
       return;
     }
@@ -579,6 +608,7 @@ export function createView(canvas, events) {
     return portraitDir;
   }
   function focusOn(i) {
+    general = false;
     if (!actors[i]) return;
     const d = portrait(i);
     orbit.target.copy(center(i));
@@ -593,12 +623,123 @@ export function createView(canvas, events) {
     if (!h.floor) return;
     if (down.prev && down.prev.distanceTo(h.floor) < paintRadius * 0.66) return;
     down.prev = h.floor.clone();
-    events.paint(tool, h.floor, h.id, paintRadius, e.shiftKey ? h.hit : null);
+    const onTop = e.shiftKey || (e.pointerType !== 'mouse' && tool === 'place');
+    events.paint(tool, h.floor, h.id, paintRadius, onTop ? h.hit : null);
   }
+  // OrbitControls and TransformControls both listen on this canvas. A touch
+  // sequence has exactly one owner until the last pointer leaves.
+  const fingers = new Map();
+  let multi = false;
+  function cameraGesture(dx, dy, ratio) {
+    general = false;
+    if (cinema) cameraMode(0);
+    const offset = cam.position.clone().sub(orbit.target);
+    if (ratio === undefined) {
+      const yaw = Math.atan2(offset.x, offset.z) - (dx * 5) / innerHeight;
+      const polar = clamp(
+        Math.acos(offset.y / offset.length()) - (dy * 5) / innerHeight,
+        orbit.minPolarAngle,
+        orbit.maxPolarAngle
+      );
+      offset.setFromSphericalCoords(offset.length(), polar, yaw);
+    } else {
+      const step = (2 * offset.length() * Math.tan((cam.fov * rad) / 2)) / innerHeight;
+      const right = point(offset.z, 0, -offset.x).normalize();
+      const forward = point(right.z, 0, -right.x);
+      orbit.target.addScaledVector(right, -dx * step).addScaledVector(forward, dy * step);
+      offset.multiplyScalar(ratio);
+      if (Math.abs(1 - ratio) > 0.003) events.zoom();
+    }
+    cam.position.copy(orbit.target).add(offset);
+    orbit.update();
+  }
+  function abortEdit() {
+    if (down && !watch && (tool !== 'pick' || (down.start && dragged))) events.rollback();
+    down = null;
+    dragged = false;
+    orbit.enabled = true;
+  }
+  function touchEvent(e) {
+    if (e.pointerType === 'mouse') return;
+    e.stopImmediatePropagation();
+    const id = e.pointerId,
+      prev = fingers.get(id);
+    const point = { x: e.clientX, y: e.clientY };
+    if (e.type === 'pointerdown') {
+      if (gizmo.dragging || (down && !fingers.size)) return;
+      canvas.setPointerCapture(id);
+      fingers.set(id, point);
+      if (fingers.size > 1) {
+        multi = true;
+        abortEdit();
+        return;
+      }
+      const hit = pick(e);
+      down = { ...hit, ...point, pointerId: id, alt: mode === 'rotate' && hit.id === index };
+      if (!watch && tool === 'pick' && hit.id >= 0) down.start = { ...s.items[hit.id] };
+      dragged = false;
+      mouse = null;
+      brush.visible = false;
+      return;
+    }
+    if (!prev) return;
+    if (e.type === 'pointermove') {
+      fingers.set(id, point);
+      const dx = point.x - prev.x,
+        dy = point.y - prev.y;
+      if (multi) {
+        if (fingers.size === 2) {
+          const other = [...fingers.values()].find((p) => p !== point);
+          const distance = (p) => Math.max(12, Math.hypot(p.x - other.x, p.y - other.y));
+          cameraGesture(dx / 2, dy / 2, distance(prev) / distance(point));
+        }
+      } else if (down) {
+        if (!dragged && Math.hypot(point.x - down.x, point.y - down.y) < 7) return;
+        if (watch || (!down.start && tool === 'pick')) {
+          dragged = true;
+          cameraGesture(dx, dy);
+        } else {
+          if (!dragged && tool !== 'pick') events.begin();
+          move(e);
+        }
+      }
+      return;
+    }
+    fingers.delete(id);
+    if (e.type !== 'pointerup') abortEdit();
+    else if (!multi && down) {
+      if (!dragged && !watch && tool !== 'pick') {
+        events.begin();
+        stamp(e, down);
+      }
+      if (dragged && !down.start && tool === 'pick') events.orbit();
+      release(e);
+    }
+    if (!fingers.size) multi = false;
+  }
+  for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture'])
+    canvas.addEventListener(type, touchEvent, true);
+  // A second finger can land on a panel, or the first may be scrolling it.
+  window.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (e.pointerType === 'mouse') return;
+      if (e.target !== canvas && fingers.size) {
+        multi = true;
+        abortEdit();
+        e.preventDefault();
+        e.stopPropagation();
+      } else if (e.target === canvas && !e.isPrimary && !fingers.size) {
+        e.stopPropagation();
+      }
+    },
+    true
+  );
+  window.addEventListener('blur', cancelGesture);
   canvas.addEventListener(
     'pointerdown',
     (e) => {
-      if (e.button !== 0 || gizmo.axis !== null || gizmo.dragging) return;
+      if (fingers.size || e.button !== 0 || gizmo.axis !== null || gizmo.dragging) return;
       const h = pick(e);
       down = { ...h, x: e.clientX, y: e.clientY, alt: e.altKey, pointerId: e.pointerId };
       dragged = false;
@@ -613,8 +754,9 @@ export function createView(canvas, events) {
     },
     true
   );
-  canvas.addEventListener('pointermove', (e) => {
-    if (gizmo.dragging) return;
+  canvas.addEventListener('pointermove', move);
+  function move(e) {
+    if (gizmo.dragging || (down && down.pointerId !== e.pointerId)) return;
     if (!down) {
       const h = pick(e);
       hover = h.id;
@@ -630,7 +772,7 @@ export function createView(canvas, events) {
     }
     if (!dragged && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 4) return;
     if (!dragged && !watch && down.start) {
-      events.choose(down.id, true);
+      if (e.pointerType === 'mouse') events.choose(down.id, true);
       events.begin();
     }
     dragged = true;
@@ -640,9 +782,22 @@ export function createView(canvas, events) {
     }
     const h = pick(e);
     if (tool !== 'pick') stamp(e, h);
-    else if (down.start && down.floor && h.floor) {
+    else if (down.start) {
       const q = down.start;
-      const diff = h.floor.clone().sub(down.floor);
+      const diff = down.floor && h.floor ? h.floor.clone().sub(down.floor) : null;
+      if (!down.alt && !diff) {
+        if (e.pointerType === 'mouse') return;
+        // A finger can grab the hat above the horizon, outside the finite ground mesh.
+        const right = point().setFromMatrixColumn(cam.matrixWorld, 0);
+        const step = (cam.position.distanceTo(center(down.id)) * 0.65) / innerHeight;
+        const delta = right
+          .clone()
+          .multiplyScalar(e.clientX - down.x)
+          .addScaledVector(point(-right.z, 0, right.x), e.clientY - down.y)
+          .multiplyScalar(step);
+        events.modify(down.id, { x: q.x + delta.x * 100, z: q.z + delta.z * 100 }, false);
+        return;
+      }
       events.modify(
         down.id,
         down.alt
@@ -651,8 +806,14 @@ export function createView(canvas, events) {
         false
       );
     }
-  });
+  }
   function cancelGesture() {
+    if (fingers.size) {
+      abortEdit();
+      for (const id of fingers.keys()) if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+      fingers.clear();
+      multi = false;
+    }
     const pointer = down?.pointerId;
     down = null;
     boxOrigin = null;
@@ -663,14 +824,17 @@ export function createView(canvas, events) {
     if (pointer != null && canvas.hasPointerCapture(pointer)) canvas.releasePointerCapture(pointer);
   }
   function release(e) {
-    if (!down) return;
+    if (!down || down.pointerId !== e.pointerId) return;
     const h = down;
     down = null;
     orbit.enabled = true;
     if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
     if (!watch && (tool !== 'pick' || (h.start && dragged))) {
       events.commit();
-      if (h.start && dragged) events.inspect();
+      if (h.start && dragged) {
+        if (e.pointerType !== 'mouse') events.choose(h.id, true);
+        events.inspect();
+      }
     } else if (!dragged && e.type === 'pointerup') {
       if (watch) {
         if (stars.catchAt(e, time)) return;
@@ -693,6 +857,7 @@ export function createView(canvas, events) {
   });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   orbit.addEventListener('start', () => {
+    general = false;
     if (cinema && !down) cameraMode(0);
   });
   let passage = null;
@@ -707,6 +872,7 @@ export function createView(canvas, events) {
     nextPortrait = 0;
   }
   function cameraMode(v, hero = -1) {
+    if (v) general = false;
     cinema = v === 3 && !actors[hero] ? 0 : v;
     changeHero(cinema === 3 ? hero : -1);
     focusClock = 0;
@@ -822,9 +988,15 @@ export function createView(canvas, events) {
     }
   }
   renderer.setAnimationLoop(animate);
+  document.addEventListener('visibilitychange', () => {
+    last = performance.now();
+    frames = stampTime = 0;
+    renderer.setAnimationLoop(document.hidden ? null : animate);
+  });
   function shot(type = 'image/png', size = 0) {
     const old = [outline.visible, gizmo.getHelper().visible, brush.visible, toys.grid.visible];
     outline.visible = gizmo.getHelper().visible = brush.visible = toys.grid.visible = false;
+    frameEditor();
     renderer.render(world, cam);
     const output = document.createElement('canvas');
     output.width = size || canvas.width;
@@ -894,6 +1066,7 @@ export function createView(canvas, events) {
       return orbit.target.clone();
     },
     scrollZoom(amount) {
+      general = false;
       const d = cam.position.clone().sub(orbit.target);
       cam.position.copy(orbit.target).addScaledVector(d, amount);
       orbit.update();

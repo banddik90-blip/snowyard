@@ -1,7 +1,7 @@
 const Panels = (() => {
   const { btn, icon } = UI;
   const row = (k, name, v, from, to, unit = '', world = false) =>
-    `<label class="meter"><span>${name}</span><input aria-label="${name}" type="range" ${world ? 'data-env' : 'data-value'}="${k}" value="${v}" min="${from}" max="${to}"><output data-unit="${unit}">${v}${unit}</output></label>`;
+    `<div class="meter"><span id="meter-${k}">${name}</span><button data-step="-1" aria-label="Уменьшить" aria-describedby="meter-${k}">−</button><input aria-label="${name}" type="range" ${world ? 'data-env' : 'data-value'}="${k}" value="${v}" min="${from}" max="${to}"><output data-unit="${unit}">${v}${unit}</output><button data-step="1" aria-label="Увеличить" aria-describedby="meter-${k}">+</button></div>`;
   const list = (key, s, name, choices) =>
     `<label class="setting">${name}<select data-env="${key}" aria-label="${name}">${choices.map((n, i) => `<option value="${i}" ${i === s[key] ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
   function environment(s, page) {
@@ -37,7 +37,9 @@ const Panels = (() => {
        ],
        'layout'
      ) +
-     '<p>Предыдущую расстановку можно вернуть через Ctrl + Z.</p>',
+     (UI.touch()
+       ? '<p>Стрелка «Отменить» вернёт прежнюю расстановку.</p>'
+       : '<p>Предыдущую расстановку можно вернуть через Ctrl + Z.</p>'),
    () =>
      list('ground', s, 'Покрытие', [
        'Свежий снег',

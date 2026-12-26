@@ -116,7 +116,7 @@ async function makeInvitation(src, name, note, url) {
   c.roundRect(120, 825, 465, 103, 54);
   c.fill();
   text('Открыть двор   →', 41, 175, 890, '#432805', 1000, 355);
-  text('Нажми на открытку, чтобы войти с компьютера', 24, 124, 991, '#e1edff', 700);
+  text('Нажми на открытку, чтобы открыть двор в браузере', 24, 124, 991, '#e1edff', 700);
   const jpeg = Uint8Array.from(atob(out.toDataURL('image/jpeg', 0.94).split(',')[1]), (ch) =>
     ch.charCodeAt(0)
   );
@@ -137,6 +137,7 @@ export function invitePanel({ popup, scene, view, entryURL }) {
       <p id="cameraNote" hidden></p>
     </div>
     <div class="sendTools">
+      <button class="primary wide" data-send hidden>${UI.icon('share')} Отправить ссылку</button>
       <button class="primary wide" data-rich>${UI.icon('share')} Скопировать приглашение</button>
       <button class="secondary wide" data-pdf>Скачать приглашение PDF</button>
       <p>Вставь приглашение туда, где поддерживают ссылки с названием. В обычном тексте будет виден адрес. Для чата подойдёт открытка PDF.</p>
@@ -161,7 +162,7 @@ export function invitePanel({ popup, scene, view, entryURL }) {
   const input = get('[readonly]'),
     msg = get('#feedback'),
     img = get('.shareShot');
-  const shot = view.shot('image/jpeg', 1280);
+  const shot = view.shot('image/jpeg', Math.min(1280, Math.round((1600 * innerWidth) / innerHeight)));
   const followed = scene.items.find((q) => q.follow);
   const packed = Studio.pack(scene);
   let generic = false;
@@ -169,9 +170,12 @@ export function invitePanel({ popup, scene, view, entryURL }) {
     const note = field.value.trim();
     const fragment = generic ? '' : packed;
     const tail =
-      note && !mode.checked ? (fragment ? '~' : '#~') + encodeURIComponent(note.toWellFormed()) : '';
+      note && !mode.checked
+        ? (fragment ? '~' : '#~') +
+          encodeURIComponent(new TextDecoder().decode(new TextEncoder().encode(note)))
+        : '';
     input.value = entryURL + (mode.checked ? '?wallpaper=1' : '') + fragment + tail;
-    msg.textContent = mode.checked ? 'Щёлкни по фону, чтобы показать кнопки.' : '';
+    msg.textContent = mode.checked ? 'Нажми на фон, чтобы показать кнопки.' : '';
   }
   function setTarget(v) {
     generic = v;
@@ -213,6 +217,21 @@ export function invitePanel({ popup, scene, view, entryURL }) {
         button.disabled = false;
       }
     };
+  }
+  if (typeof navigator.share === 'function') {
+    get('[data-send]').hidden = false;
+    get('[data-rich]').className = 'secondary wide';
+    action('[data-send]', async () => {
+      try {
+        await navigator.share({ title: title(), url: input.value });
+        return 'Ссылка передана в меню отправки.';
+      } catch (error) {
+        if (error.name === 'AbortError') return '';
+        input.focus();
+        input.select();
+        return 'Меню отправки недоступно. Нажми «Копировать» или скачай PDF.';
+      }
+    });
   }
   action('[data-rich]', async () => {
     const a = document.createElement('a');

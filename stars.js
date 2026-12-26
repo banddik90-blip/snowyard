@@ -134,7 +134,7 @@ export function starlight(world, cam, recall) {
   function statusLine() {
     const left = stars.filter((star) => star.visible).length;
     status.textContent = left
-      ? 'Собери звёзды мышью · ' + (3 - left) + ' из 3'
+      ? (UI.touch() ? 'Касайся звёзд · ' : 'Собери звёзды мышью · ') + (3 - left) + ' из 3'
       : 'Все три звезды твои! Салют открыт ✦';
     hint.hidden = !left;
   }
@@ -181,6 +181,7 @@ export function starlight(world, cam, recall) {
         if (y < 3.6) break;
       }
       star.userData.height = best;
+      star.userData.held = false;
       star.visible = !(state.mask & (1 << i));
     });
     statusLine();
@@ -191,7 +192,7 @@ export function starlight(world, cam, recall) {
     burst(time - started, scene);
     stars.forEach((star, i) => {
       if (!star.visible) return;
-      star.position.y = star.userData.height + 0.13 * Math.cos(i + time * 2.6);
+      if (!star.userData.held) star.position.y = star.userData.height + 0.13 * Math.cos(i + time * 2.6);
       star.quaternion.copy(cam.quaternion);
       star.rotateY(0.65 * Math.sin(i + time * 2));
       star.rotateZ(0.18 * Math.sin(i + time * 1.7));
@@ -239,9 +240,12 @@ export function starlight(world, cam, recall) {
   function hintAt() {
     const i = stars.findIndex((star) => star.visible);
     if (i < 0) return;
+    // At close range the bobbing star could leave the fingertip between hint and tap.
+    stars[i].userData.held = UI.touch();
     const { x, y, z } = stars[i].position;
     recall([x, y + 0.6, z + 3, x, y, z]);
-    status.textContent = 'Вот она! Нажми на звезду или Enter';
+    cam.updateMatrixWorld();
+    status.textContent = UI.touch() ? 'Вот она! Коснись звезды' : 'Вот она! Нажми на звезду или Enter';
     hint.focus();
     hint.onkeydown = (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
