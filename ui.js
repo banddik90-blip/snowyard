@@ -1,5 +1,12 @@
 const UI = (() => {
   const paths = {
+    sliders:
+      '<path d="M3 6h5m5 0h8M3 18h10m5 0h3"/><circle cx="10.5" cy="6" r="2.6"/><circle cx="15.5" cy="18" r="2.6"/>',
+    layers: '<path d="M2 7l10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5"/>',
+    quality: '<rect x="2" y="4" width="20" height="14" rx="3"/><path d="M9 21h6m-3 0v-3M5 14l4-4 4 3 5-6"/>',
+    pause: '<path d="M8 5v14m8-14v14" stroke-width="4"/>',
+    front: '<path d="M3 7l9-5 9 5v10l-9 5-9-5ZM3 7l9 5 9-5M12 12v10"/>',
+    minus: '<path d="M5 12h14"/>',
     gallery:
       '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
     play: '<path d="M7 5Q7 3 9 4L20 11Q21 12 20 13L9 20Q7 21 7 19Z" fill="currentColor"/>',
@@ -123,10 +130,10 @@ const UI = (() => {
       : [1, 2, 3, 4, 5].includes(q.type)
         ? swatches(q, 'color')
         : '';
-    return `<div class="row"><h2>${Yard.types[q.type]}</h2><div class="actions">
+    const top = `<div class="row"><h2>${Yard.types[q.type]}</h2><div class="actions">
       ${btn('flip', 'flip', 'Отразить')}${btn('clone', 'copy', 'Сделать дубликат')}${btn('delete', 'trash', 'Убрать', 'bad')}${btn('close', 'close', 'Готово', 'done')}
-    </div></div>${choice}
-      <label class="scale">${icon('size')}<input type="range" min="45" max="175" value="${q.size}" aria-label="Размер"><output>${q.size}%</output></label>`;
+    </div></div>`;
+    return { top, dress: choice };
   }
   return { icon, btn, options, dock, palette, editor };
 })();

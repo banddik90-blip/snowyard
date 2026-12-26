@@ -1,19 +1,26 @@
+import { createView } from './view.js';
 (() => {
   'use strict';
+  if (
+    !document
+      .querySelector('#canvas')
+      .getContext('webgl2', { antialias: true, powerPreference: 'high-performance' })
+  ) {
+    document.querySelector('#unsupported').hidden = false;
+    document.body.classList.add('unsupported');
+    return;
+  }
   const $ = (s) => document.querySelector(s);
-  const { item, clamp, types, backgrounds } = Yard,
+  const { item, backgrounds } = Yard,
     { icon, btn } = UI;
-  const stage = $('#stage'),
-    world = $('#world'),
-    field = $('#objects'),
-    bg = $('#landscape');
   const dock = $('#dock'),
     palette = $('#palette'),
     editor = $('#editor'),
     modal = $('#modal');
-  const savedKey = 'snowyard:gallery:1',
-    currentKey = 'snowyard:last:1';
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const savedKey = 'snowyard:gallery:2',
+    currentKey = 'snowyard:last:2',
+    previewKey = 'snowyard:preview:2:';
+
   const publicURL = 'https://banddik90-blip.github.io/snowyard/';
   const entryURL = location.protocol === 'file:' ? publicURL : location.origin + location.pathname;
   const copy = (obj) => JSON.parse(JSON.stringify(obj));
@@ -28,16 +35,8 @@
     tab = -1,
     part = 0,
     past = [],
-    future = [],
-    zoom = 1,
-    tx = 0,
-    ty = 0;
-  let toastTimer,
-    sleepTimer,
-    draft,
-    gesture,
-    suppressClick = false,
-    lastThrow = -1000;
+    future = [];
+  let toastTimer, sleepTimer, draft;
 
   dock.innerHTML = UI.dock;
   $('#mascot').innerHTML = Art.svg({ ...item(0), face: 2 }, 'avatar');
@@ -53,13 +52,24 @@
   }
   function load() {
     try {
-      const entries = Object.entries(JSON.parse(localStorage.getItem(savedKey) || '{}'));
-      saved = Object.fromEntries(entries.filter(([k, v]) => /^[a-z0-9-]{6,64}$/.test(k) && Yard.valid(v)));
-      active = localStorage.getItem(currentKey);
+      const migrate = !localStorage.getItem(savedKey);
+      const entries = Object.entries(
+        JSON.parse(localStorage.getItem(migrate ? 'snowyard:gallery:1' : savedKey) || '{}')
+      ).map(([id, v]) => [id, Space.upgrade(v)]);
+      saved = Object.fromEntries(entries.filter(([k, v]) => /^[a-z0-9-]{6,64}$/.test(k) && Space.valid(v)));
+      active = localStorage.getItem(migrate ? 'snowyard:last:1' : currentKey);
     } catch {
       disk = false;
     }
     if (!Object.hasOwn(saved, active)) active = Object.keys(saved)[0];
+  }
+  let previewTimer;
+  function preview() {
+    clearTimeout(previewTimer);
+    if (shared || !scene || !disk) return;
+    try {
+      localStorage.setItem(previewKey + active, view.shot('image/jpeg', 182));
+    } catch {}
   }
   function save() {
     if (shared) return;
@@ -68,6 +78,8 @@
       localStorage.setItem(savedKey, JSON.stringify(saved));
       localStorage.setItem(currentKey, active);
       disk = true;
+      clearTimeout(previewTimer);
+      previewTimer = setTimeout(preview, 950);
     } catch {
       disk = false;
       toast('Браузер не сохранил двор. Скопируй ссылку через «Поделиться».');
@@ -100,22 +112,21 @@
   }
   function openScene(next, external = false) {
     shared = external;
-    scene = copy(next);
+    scene = Space.arrange(copy(next));
     past = [];
     future = [];
     closeTools();
-    resetView();
-    render();
+    render(true);
     sync();
     if (!external) save();
     watch(external);
   }
   function start() {
     const wall = new URLSearchParams(location.search).has('wallpaper');
-    const incoming = Yard.unpack(location.hash);
+    const incoming = Space.unpack(location.hash);
     if (!active) {
       active = id();
-      saved[active] = Yard.fresh();
+      saved[active] = Space.fresh();
     }
     openScene(incoming || saved[active], !!incoming);
     if (location.hash && !incoming) toast('Ссылка повреждена. Открыт твой двор.');
@@ -144,210 +155,342 @@
     cleanURL();
     openScene(next);
   }
-  function setView(z, x, y) {
-    zoom = clamp(z, 1, 2.8);
-    tx = clamp(x, innerWidth * (1 - zoom), 0);
-    ty = clamp(y, innerHeight * (1 - zoom), 0);
-    world.style.transform = `translate(${tx}px,${ty}px) scale(${zoom})`;
-    stage.classList.toggle('zoomed', zoom > 1);
-    $('#resetZoom').hidden = zoom === 1;
-  }
-  function zoomAt(x, y, v) {
-    const z = clamp(v, 1, 2.8);
-    setView(z, x - ((x - tx) * z) / zoom, y - ((y - ty) * z) / zoom);
+  let mode = 'direct',
+    linked = false,
+    paintType = null,
+    brushSize = 0.76,
+    brushMode = 'place',
+    quantity = 1;
+  const view = createView($('#canvas'), {
+    camera: (mode) => ($('#cameraPath').value = mode),
+    choose,
+    modify,
+    begin,
+    commit,
+    paint,
+  });
+  function render(reset = false) {
+    view.update(scene, reset);
+    $('#frost').style.opacity = scene.frost / 100;
+    $('#total').textContent = scene.items.length;
   }
   function resetView() {
-    setView(1, 0, 0);
-  }
-  function metric() {
-    const w = innerWidth,
-      h = innerHeight;
-    const floor = 0.553;
-    const end = Math.max(floor + 0.13, Math.min(0.845, 1 - (h <= 530 ? 80 : h <= 640 ? 110 : 142) / h));
-    return { w, h, x0: w * 0.036, dx: w * 0.928, y0: h * floor, dy: h * (end - floor) };
-  }
-  function geometry(q) {
-    const { w, h, x0, y0, dx, dy } = metric();
-    const [vw, vh, rate] = Art.dims[q.type];
-    const scale = (Math.min(h * 0.348, w * 0.245) * (0.82 + (0.31 * q.y) / 1000) * q.size) / 100;
-    const height = scale * rate,
-      width = (height * vw) / vh;
-    const left = x0 + (dx * q.x) / 1000,
-      top = y0 + (dy * q.y) / 1000;
-    return { width, height, left, top };
-  }
-  function layout(b, q) {
-    const { width, height, left, top } = geometry(q);
-    Object.assign(b.style, {
-      left: left + 'px',
-      top: top + 'px',
-      height: height + 'px',
-      width: width + 'px',
-      zIndex: 1 + q.y,
-    });
-  }
-  function drawBackground() {
-    const ratio = innerWidth / innerHeight;
-    const source = 'assets/' + backgrounds[scene.bg] + '.webp';
-    if (bg.getAttribute('src') !== source) bg.src = source;
-    const wide = Math.max(1, 1.42 / ratio);
-    bg.style.width = wide * 100 + '%';
-    bg.style.left = -(wide - 1) * 52 + '%';
-    document.body.classList.toggle('morning', scene.bg === 1);
-  }
-  function render() {
-    drawBackground();
-    field.replaceChildren();
-    scene.items.forEach((q, i) => {
-      const b = document.createElement('button');
-      b.className = 'piece' + (q.type === 0 ? ' snow' : '') + (selection === i ? ' selected' : '');
-      b.dataset.index = i;
-      b.setAttribute('aria-label', types[q.type] + ' ' + (i + 1));
-      b.style.setProperty('--time', -((i * 1.73 + 0.83) % 5) + 's');
-      b.innerHTML = Art.svg(q);
-      layout(b, q);
-      field.append(b);
-    });
-  }
-  function pop(i) {
-    const b = field.children[i];
-    if (!b) return;
-    b.classList.remove('arrive');
-    void b.offsetWidth;
-    b.classList.add('arrive');
+    view.reset();
   }
   function closeTools() {
-    finishDraft();
-    tab = -1;
+    commit();
     selection = -1;
-    palette.hidden = editor.hidden = true;
-    palette.replaceChildren();
+    tab = -1;
+    paintType = null;
+    view.paint('pick');
+    view.select(-1);
+    editor.hidden = palette.hidden = $('#brushTools').hidden = true;
     editor.replaceChildren();
-    field.querySelector('.selected')?.classList.remove('selected');
+    palette.replaceChildren();
     dock.querySelector('[aria-expanded=true]')?.setAttribute('aria-expanded', 'false');
   }
   function showTab(i) {
-    const same = tab === i;
+    const same = i === tab;
     closeTools();
     if (same) return;
     tab = i;
     dock.children[i].setAttribute('aria-expanded', 'true');
     palette.innerHTML = UI.palette(i, scene);
+    if (i <= 2) {
+      const tools = document.createElement('div');
+      tools.className = 'paletteTools';
+      tools.innerHTML = `<input type="search" id="search" placeholder="Поиск" aria-label="Поиск в каталоге"><button data-do="less" aria-label="Меньше">−</button><span id="quantity">${quantity}</span><button data-do="more" aria-label="Больше">+</button><button data-do="list">Во дворе</button>${i === 2 ? '<button data-do="brush" id="brushToggle">Кисть</button>' : ''}`;
+      palette.prepend(tools);
+      palette.classList.add('hasTools');
+    } else palette.classList.remove('hasTools');
     palette.hidden = false;
   }
-  function inspect(i, reset = true) {
-    if (i < 0 || !scene.items[i]) return;
-    if (reset) {
+  function choose(i, dragging = false) {
+    if (i < 0) {
       closeTools();
+      return;
+    }
+    if (i !== selection || !dragging) {
+      closeTools();
+      mode = 'direct';
       part = 0;
     }
     selection = i;
-    const b = field.children[i];
-    b.classList.add('selected');
-    editor.classList.toggle('opposite', b.offsetLeft * zoom + tx < innerWidth / 2);
-    editor.innerHTML = UI.editor(scene.items[i], part);
+    view.select(i, mode);
+    if (!dragging) inspect();
+  }
+  function inspect() {
+    if (selection < 0 || !scene.items[selection]) return;
+    editor.className = 'panel edit inspector';
+    editor.classList.toggle('opposite', view.screen(selection).x < innerWidth * 0.5);
+    editor.innerHTML = Panels.inspector(scene, scene.items[selection], mode, part, linked);
     editor.hidden = false;
   }
-  function move(q, x, y) {
-    const { x0, y0, dx, dy } = metric();
-    q.x = clamp(Math.round(((x - x0) / dx) * 1000), 0, 1000);
-    q.y = clamp(Math.round(((y - y0) / dy) * 1000), 0, 1000);
+  function side(html) {
+    editor.className = 'panel edit inspector opposite';
+    editor.innerHTML = html;
+    editor.hidden = false;
   }
-  // Prefer empty space on the snow, taking tall objects and the camera depth into account.
-  function locationFor(q) {
-    const obstacles = scene.items.map(geometry);
-    let best = -Infinity,
-      point = [500, 620];
-    for (const y of [620, 280, 840, 50, 960]) {
-      for (let x = 40; x <= 960; x += 20) {
-        const box = geometry({ ...q, x, y });
-        if (box.left < box.width * 0.42 || box.left > innerWidth - box.width * 0.42) continue;
-        const room = Math.min(
-          1.35,
-          ...obstacles.map((other) => {
-            const dx = Math.abs(box.left - other.left) / ((box.width + other.width) * 0.41);
-            const dy =
-              Math.abs(box.top - box.height * 0.45 - other.top + other.height * 0.45) /
-              ((box.height + other.height) * 0.48);
-            return Math.max(dx, dy);
-          })
-        );
-        const score = room - 0.00027 * Math.abs(x - 500) - 0.0002 * Math.abs(y - 620);
-        if (score > best) {
-          best = score;
-          point = [x, y];
-        }
-      }
+  function config(page = 0) {
+    closeTools();
+    side(Panels.environment(scene, page));
+  }
+  function list() {
+    closeTools();
+    side(Panels.catalog(scene));
+  }
+  function begin() {
+    draft ??= copy(scene);
+  }
+  function commit() {
+    if (!draft) return;
+    const before = draft;
+    draft = null;
+    record(before);
+    if (selection >= 0 && !editor.hidden) refreshFields();
+  }
+  function refreshFields() {
+    const q = scene.items[selection];
+    if (!q) return;
+    for (const el of editor.querySelectorAll('[data-value]')) {
+      const key = el.dataset.value;
+      el.value = key === 'size' ? q.sx : q[key];
+      const out = el.nextElementSibling;
+      if (out) out.textContent = el.value + out.dataset.unit;
     }
-    return point;
+  }
+  function modify(i, values, final = true) {
+    const orig = scene.items[i];
+    if (!orig) return;
+    begin();
+    const k = Object.keys(values)[0];
+    if (k === 'size' || (linked && ['sx', 'sy', 'sz'].includes(k))) {
+      const base = draft.items[i],
+        r = values[k] / base[k === 'size' ? 'sx' : k];
+      values = { sx: base.sx * r, sy: base.sy * r, sz: base.sz * r };
+    }
+    const q = Space.place(scene, { ...orig, ...values }, i, true);
+    if (q) {
+      scene.items[i] = q;
+      render();
+    } else toast('Здесь уже стоит другой предмет');
+    refreshFields();
+    if (final) commit();
+  }
+  function change(key, value) {
+    const q = scene.items[selection];
+    if (!q) return;
+    const patch = { [key]: value };
+    if (key === 'hat' && value === 2 && q.color === q.wool) patch.wool = 6;
+    modify(selection, patch);
+    inspect();
+  }
+  function insert(q, strict = false) {
+    if (!Space.hasRoom(scene, q.type)) {
+      toast(q.type < 4 ? 'В этом дворе уже 300 обитателей' : 'В этом дворе уже 100 украшений');
+      return -1;
+    }
+    const fit = Space.place(scene, q, -1, strict);
+    if (!fit) return -1;
+    scene.items.push(fit);
+    return scene.items.length - 1;
   }
   function add(data, clone = false) {
-    if (scene.items.length >= Yard.maxItems) {
-      toast('Во дворе уже 60 предметов. Убери один, чтобы добавить новый.');
-      return;
-    }
-    const before = copy(scene),
-      q = copy(data);
-    if (clone) {
-      q.x += q.x > 770 ? -147 : 147;
-      q.y = clamp(q.y + 40, 0, 1000);
-    } else {
-      [q.x, q.y] = locationFor(q);
-    }
-    resetView();
-    scene.items.push(q);
-    record(before);
     closeTools();
+    const before = copy(scene),
+      target = view.aim();
+    let index = -1;
+    for (let j = 0; j < (clone ? 1 : quantity); j++) {
+      const q = clone
+        ? { ...data, x: data.x + 60 }
+        : { ...Space.convert(data), x: Math.round(target.x * 100), z: Math.round(target.z * 100) };
+      const i = insert(q);
+      if (i < 0) {
+        toast('Нет свободного места для предмета');
+        break;
+      }
+      index = i;
+    }
+    if (index === -1) return;
     render();
-    const i = scene.items.length - 1;
-    inspect(i);
-    pop(i);
+    record(before);
+    choose(index);
   }
   function pick(j) {
     if (tab < 3) {
-      add(UI.options[tab][j]);
+      const data = UI.options[tab][j];
+      if (tab === 2 && $('#brushToggle')?.classList.contains('on')) {
+        useBrush(data);
+        return;
+      }
+      add(data);
       return;
     }
     const before = copy(scene);
-    if (tab === 3) scene.weather = j;
-    else {
-      scene.bg = j;
-      drawBackground();
-    }
+    scene[tab === 3 ? 'weather' : 'bg'] = j;
+    render();
     record(before);
     palette.querySelectorAll('[data-pick]').forEach((el, i) => el.classList.toggle('on', i === j));
   }
-  function change(key, value) {
-    const before = copy(scene),
-      q = scene.items[selection];
-    q[key] = value;
-    if (key === 'hat' && value === 2 && q.wool === q.color) q.wool = 6;
-    record(before);
-    field.children[selection].innerHTML = Art.svg(q);
-    inspect(selection, false);
+  function useBrush(data) {
+    closeTools();
+    paintType = data;
+    brushMode = 'place';
+    view.paint(brushMode, brushSize);
+    const bar = $('#brushTools');
+    bar.hidden = false;
+    bar.innerHTML = `<strong>${Yard.types[data.type]}</strong><button class="on" data-paint="place">Ставить</button><button data-paint="draw">Кисть</button><button data-paint="erase">Ластик</button><input id="radius" aria-label="Радиус кисти" type="range" min="25" max="300" value="${brushSize * 100}">${btn('close', 'close', 'Готово', 'quiet')}`;
+    toast('Щёлкни по снегу. Shift + клик ставит декор на предмет.');
+  }
+  function paint(tool, floor, hit, radius, surface) {
+    if (!paintType) return;
+    if (tool === 'erase') {
+      scene.items = scene.items.filter(
+        (q, i) => q.type < 4 || (i !== hit && Math.hypot(q.x * 0.01 - floor.x, q.z * 0.01 - floor.z) > radius)
+      );
+    } else {
+      for (let i = 0; i < (tool === 'place' ? 1 : Math.ceil(radius * 2)); i++) {
+        const theta = i * 2.4,
+          r = i ? Math.random() * radius : 0,
+          d = surface || floor;
+        const q = {
+          ...Space.convert(paintType),
+          x: Math.round((d.x + r * Math.sin(theta)) * 100),
+          z: Math.round((d.z + r * Math.cos(theta)) * 100),
+        };
+        if (surface && hit >= 0) q.lift = Math.ceil(100 * (d.y - Space.ground(scene, d.x, d.z))) + 2;
+        if (tool === 'draw') {
+          q.sx = q.sy = q.sz = 46 + Math.floor(Math.random() * 42);
+          q.yaw = Math.round(Math.random() * 360 - 180);
+        }
+        if (insert(q, true) < 0 && tool === 'place') toast('Выбери свободное место');
+      }
+    }
+    render();
   }
   function remove() {
     if (selection < 0) return;
     const before = copy(scene);
     scene.items.splice(selection, 1);
     closeTools();
-    record(before);
     render();
+    record(before);
   }
-  function finishDraft() {
-    if (draft) {
-      record(draft);
-      draft = null;
+  function env(key, value) {
+    begin();
+    scene[key] = value;
+    if (['width', 'depth', 'height'].includes(key)) {
+      scene.items = copy(draft.items);
+      Space.arrange(scene);
+      if (scene.items.some((q, i) => scene.items.slice(i + 1).some((o) => Space.conflict(q, o)))) {
+        scene = copy(draft);
+        toast('Слишком тесно. Сначала убери часть предметов.');
+        editor.querySelector('[data-env="' + key + '"]').value = scene[key];
+      }
+    }
+    render(['width', 'depth'].includes(key));
+  }
+  function extent(i) {
+    const before = copy(scene);
+    [scene.width, scene.depth] = [
+      [10, 8],
+      [12, 9],
+      [14, 10],
+      [18, 14],
+      [24, 18],
+    ][i];
+    Space.arrange(scene);
+    if (scene.items.some((q, j) => scene.items.slice(j + 1).some((o) => Space.conflict(q, o)))) {
+      scene = before;
+      toast('Выбери двор побольше');
+      return;
+    }
+    render(true);
+    record(before);
+    config(0);
+  }
+  function layout(i) {
+    const before = copy(scene);
+    scene = Space.fresh(i === 3);
+    scene.name = before.name;
+    if (i === 1) {
+      Object.assign(scene, { landZ: 4, landX: 4, ground: 1, relief: 81, bg: 1, weather: 0 });
+      insert({ ...Space.convert(UI.options[2][4]), x: 144, z: 162, yaw: 25 });
+      insert({ ...Space.convert(UI.options[1][1]), x: 191, z: 32 });
+    } else if (i === 2) {
+      Object.assign(scene, { bg: 2, width: 18, depth: 14, weather: 2, glow: 100 });
+      for (const x of [-616, 621]) insert({ ...Space.convert(UI.options[2][3]), x, z: -119 });
+      for (let j = 0; j < 4; j++)
+        insert({ ...Space.convert(UI.options[0][j + 2]), x: (j - 1.5) * 230, z: -178 });
+    }
+    render(true);
+    record(before);
+    closeTools();
+  }
+  document.addEventListener('input', (e) => {
+    const el = e.target,
+      d = el.dataset;
+    if (d.value) {
+      modify(selection, { [d.value]: +el.value }, false);
+    }
+    if (d.env) {
+      env(d.env, +el.value);
+      const o = el.nextElementSibling;
+      if (o) o.textContent = el.value + o.dataset.unit;
+    }
+    if (el.id === 'filter' || el.id === 'search') {
+      const search = el.value.toLowerCase().replaceAll('ё', 'е');
+      const els = document.querySelectorAll(el.id === 'search' ? '[data-pick]' : '.objectRow');
+      els.forEach((b) => (b.hidden = !b.textContent.toLowerCase().replaceAll('ё', 'е').includes(search)));
+    }
+    if (el.id === 'linked') linked = el.checked;
+    if (el.id === 'radius') {
+      brushSize = el.value * 0.01;
+      view.paint(brushMode, brushSize);
+    }
+  });
+  editor.addEventListener('change', commit);
+  $('#cameraPath').onchange = (e) => view.cameraMode(+e.target.value);
+  function quality() {
+    const o = view.settings();
+    popup(
+      'Графика',
+      `<label class="setting">Качество<select id="quality" aria-label="Качество"><option>Экономное</option><option>Обычное</option><option>Высокое</option></select></label>
+  <label class="setting">Частота кадров<select id="fps" aria-label="Частота кадров"><option value="30">30</option><option value="60">60</option><option value="144">144</option><option value="0">Без лимита</option></select></label><p>Обитатели · ${Space.count(scene)}/300. Декор · ${scene.items.length - Space.count(scene)}/100. В кадре около ${Math.round(o.triangles / 1000)} тыс. треугольников. Экономный режим отключает тени и снижает разрешение.</p>`
+    );
+    $('#quality').selectedIndex = o.quality;
+    $('#fps').value = o.fps;
+    $('#quality').onchange = $('#fps').onchange = () =>
+      view.performance($('#quality').selectedIndex, +$('#fps').value);
+  }
+  let paused = false;
+  function pause() {
+    paused = !paused;
+    view.pause(paused);
+    for (const el of document.querySelectorAll('[data-do=pause]')) {
+      el.innerHTML = icon(paused ? 'play' : 'pause');
+      el.title = paused ? 'Продолжить' : 'Пауза';
+      el.setAttribute('aria-label', el.title);
     }
   }
-  editor.addEventListener('input', (e) => {
-    if (e.target.type !== 'range') return;
-    draft ??= copy(scene);
-    scene.items[selection].size = Number(e.target.value);
-    editor.querySelector('output').textContent = e.target.value + '%';
-    layout(field.children[selection], scene.items[selection]);
-  });
-  editor.addEventListener('change', finishDraft);
+  function photo(kind = 'png') {
+    const a = document.createElement('a');
+    a.download = 'snowyard.' + kind;
+    a.href = view.shot(kind === 'jpg' ? 'image/jpeg' : 'image/png');
+    a.click();
+    if ($('#feedback')) $('#feedback').textContent = 'Картинка готова!';
+  }
+  function help() {
+    popup(
+      'Как играть',
+      `<p><strong>Осмотр.</strong> Потяни фон левой кнопкой, чтобы облететь двор, правой — чтобы сдвинуть камеру. Колёсико приближает. Клавиша F возвращает общий вид.</p>
+   <p><strong>Предмет.</strong> Перетаскивай его по снегу. С Alt вращай вокруг вертикальной оси. Двойной щелчок приближает. Во вкладках «Место», «Поворот» и «Размер» тяни цветные оси или ползунки. X отвечает за ширину, Y за высоту, Z за глубину.</p>
+   <p><strong>Прогулка.</strong> Выбранный персонаж останавливается. Для точной расстановки открой «Место». В ссылке остаётся стартовая точка.</p>
+   <p><strong>Декор.</strong> Включи кисть и выбери предмет. Shift + щелчок ставит его на другой объект. Ластик убирает декор.</p>
+   <p><strong>Смотреть.</strong> Выбери обзор или слежение. Нажми на снеговика, чтобы бросить снежок. Пробел ставит прогулки на паузу.</p>
+   <p><strong>Клавиши.</strong> Стрелки перемещают объект, Q и E поворачивают его. Ctrl + D создаёт копию, Delete удаляет, Ctrl + Z и Ctrl + Y отменяют и возвращают действие. Esc закрывает панель.</p>`
+    );
+  }
   function wake() {
     if (!watching) return;
     document.body.classList.remove('asleep');
@@ -359,6 +502,7 @@
   function watch(on) {
     closeTools();
     watching = on;
+    view.watch(on);
     document.body.classList.toggle('watching', on);
     document.body.classList.remove('asleep');
     $('#watchBar [data-do=edit] span').textContent = shared ? 'Сделать копию' : 'В редактор';
@@ -374,138 +518,13 @@
       watch(false);
     }
   }
-  function play(i) {
-    pop(i);
-    if (reduced.matches || scene.items[i].type !== 0 || performance.now() - lastThrow < 650) return;
-    lastThrow = performance.now();
-    const targets = scene.items.map((q, j) => (!q.type && j !== i ? j : -1)).filter((j) => j >= 0);
-    const other = targets[Math.floor(Math.random() * targets.length)];
-    const a = geometry(scene.items[i]),
-      b = other === undefined ? a : geometry(scene.items[other]);
-    const sign = Math.sign(b.left - a.left) || 1;
-    const x0 = a.left + sign * a.width * 0.34,
-      y0 = a.top - a.height * 0.38;
-    const x1 = b.left - sign * b.width * 0.15,
-      y1 = b.top - b.height * 0.26;
-    const rise = Math.min(y0 * 0.73, Math.max(a.height * 0.6, Math.abs(x1 - x0) * 0.33));
-    const radius = clamp(a.height * 0.045, 5, 21);
-    function fly(r, frames, ms, hit) {
-      const el = document.createElement('span');
-      el.className = 'snowball';
-      el.style.width = el.style.height = r * 2 + 'px';
-      world.append(el);
-      el.animate(frames, { duration: ms }).onfinish = () => {
-        el.remove();
-        if (hit && watching) hit();
-      };
-    }
-    const position = (x, y, r) => 'translate(' + (x - r) + 'px,' + (y - r) + 'px)';
-    const arc = Array.from({ length: 31 }, (_, k) => {
-      const t = k / 30;
-      return { transform: position(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t - 4 * rise * t * (1 - t), radius) };
-    });
-    fly(radius, arc, 630, () => {
-      if (other !== undefined) pop(other);
-      for (let j = 0; j < 12; j++) {
-        const t = (j * Math.PI) / 6,
-          r = radius * (0.12 + Math.random() * 0.22);
-        fly(
-          r,
-          [
-            { transform: position(x1, y1, r) },
-            {
-              transform: position(x1 + radius * 5 * Math.cos(t), y1 + radius * 5 * Math.sin(t), r),
-              opacity: 0,
-            },
-          ],
-          360
-        );
-      }
-    });
-  }
-  stage.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || !e.isPrimary || gesture) return;
-    wake();
-    suppressClick = false;
-    stage.setPointerCapture(e.pointerId);
-    const i = Number(e.target.closest('.piece')?.dataset.index ?? -1);
-    const b = field.children[i];
-    gesture = {
-      pointer: e.pointerId,
-      x: e.clientX,
-      y: e.clientY,
-      i,
-      tx,
-      ty,
-      left: b?.offsetLeft,
-      top: b?.offsetTop,
-    };
-  });
-  stage.addEventListener('pointermove', (e) => {
-    const a = gesture;
-    if (!a || a.pointer !== e.pointerId) return;
-    const dx = e.clientX - a.x,
-      dy = e.clientY - a.y;
-    if (!a.moving && Math.hypot(dx, dy) < 5) return;
-    if (!a.moving) {
-      closeTools();
-      a.moving = true;
-      document.body.classList.add('grabbing');
-      if (!watching && a.i >= 0) {
-        a.before = copy(scene);
-        field.children[a.i].classList.add('selected');
-      }
-    }
-    if (a.before) {
-      const q = scene.items[a.i];
-      move(q, a.left + dx / zoom, a.top + dy / zoom);
-      layout(field.children[a.i], q);
-    } else setView(zoom, a.tx + dx, a.ty + dy);
-  });
-  function drop(e) {
-    if (!gesture || gesture.pointer !== e.pointerId) return;
-    const a = gesture;
-    gesture = null;
-    document.body.classList.remove('grabbing');
-    suppressClick = true;
-    if (a.moving) {
-      if (a.before) {
-        record(a.before);
-        field.children[a.i].classList.remove('selected');
-        pop(a.i);
-      }
-      return;
-    }
-    if (e.type === 'pointercancel') return;
-    if (a.i < 0) {
-      closeTools();
-      return;
-    }
-    if (watching) {
-      play(a.i);
-      return;
-    }
-    inspect(a.i);
-  }
-  stage.addEventListener('pointerup', drop);
-  stage.addEventListener('pointercancel', drop);
-  stage.addEventListener('lostpointercapture', drop);
-  stage.addEventListener(
-    'wheel',
-    (e) => {
-      e.preventDefault();
-      closeTools();
-      wake();
-      zoomAt(e.clientX, e.clientY, zoom * Math.exp(-e.deltaY * 0.0015));
-    },
-    { passive: false }
-  );
   function popup(title, body, close = 'dismiss') {
     modal.innerHTML = `<div class="row"><h2 id="modalName">${title}</h2>${btn(close, 'close', 'Закрыть', 'quiet')}</div>${body}`;
     if (!modal.open) modal.showModal();
   }
   function gallery(full = false) {
     closeTools();
+    preview();
     const keys = Object.keys(saved);
     popup(
       'Мои дворы',
@@ -517,11 +536,15 @@
         ${btn('rename', 'edit', 'Переименовать', 'quiet')}${btn('erase', 'trash', 'Удалить двор', 'quiet bad')}</div>`
         )
         .join('')}</div>
-      ${keys.length < Yard.maxYards ? btn(shared ? 'keep' : 'new', 'plus', shared ? 'Сохранить копию' : 'Новый двор', 'primary wide', true) : ''}`
+      ${keys.length < Yard.maxYards ? btn(shared ? 'keep' : 'new', 'plus', shared ? 'Сохранить копию' : 'Новый двор', 'primary wide', true) : ''}${keys.length < Yard.maxYards ? `<button data-do="import" type="button" class="slim wide" style="margin-top:10px">Открыть файл двора</button><input id="importFile" hidden type="file" accept=".json,application/json"><p id="fileError" role="alert"></p>` : ''}`
     );
-    modal
-      .querySelectorAll('.slot')
-      .forEach((el) => (el.querySelector('span').textContent = saved[el.dataset.key].name));
+    modal.querySelectorAll('.slot').forEach((el) => {
+      el.querySelector('span').textContent = saved[el.dataset.key].name;
+      try {
+        const pic = localStorage.getItem(previewKey + el.dataset.key);
+        if (pic?.startsWith('data:image/jpeg;base64,')) el.querySelector('img').src = pic;
+      } catch {}
+    });
   }
   function rename(k) {
     popup(
@@ -567,11 +590,14 @@
       '«' + saved[k].name + '» исчезнет из этого браузера. Отменить удаление нельзя.';
     $('#confirm').onclick = () => {
       delete saved[k];
+      try {
+        localStorage.removeItem(previewKey + k);
+      } catch {}
       if (k === active) {
         active = Object.keys(saved)[0];
         if (!active) {
           active = id();
-          saved[active] = Yard.fresh(true);
+          saved[active] = Space.fresh(true);
         }
         if (!shared) openScene(saved[active]);
       }
@@ -579,16 +605,30 @@
       gallery();
     };
   }
-  function help() {
-    popup(
-      'Как играть',
-      `<p><strong>Собери двор.</strong> Выбери внизу снеговика, друга или декор. Передвигай их мышью по снегу. Вблизи они становятся крупнее.</p>
-    <p><strong>Наряди снеговика.</strong> Нажми на него, выбери шапку, шарф, лицо и руки. Чтобы закончить, нажми на снег.</p>
-    <p><strong>Приблизь сцену</strong> колёсиком мыши. Чтобы сдвинуть её, потяни фон. В режиме «Смотреть» кнопки исчезнут через три секунды. Нажми на снеговика, чтобы он бросил снежок.</p>
-    <p><strong>Поделись</strong> ссылкой на копию двора или скачай картинку. До 20 дворов хранится в этом браузере. Если очистить данные сайта, они исчезнут.</p>
-    <p><strong>С клавиатуры</strong> используй стрелки для перемещения выбранного предмета, Delete для удаления, Ctrl + Z для отмены и Esc для выхода.</p>`
-    );
+  function downloadYard() {
+    const content = JSON.stringify({ format: 'snowyard', scene: Space.pack(scene) });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([content], { type: 'application/json' }));
+    a.download = 'snowyard.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
   }
+  document.addEventListener('change', async (e) => {
+    if (e.target.id !== 'importFile') return;
+    const file = e.target.files[0];
+    if (!file) return;
+    const message = $('#fileError');
+    try {
+      if (file.size > 32768) throw Error();
+      const data = JSON.parse(await file.text());
+      const value =
+        data.format === 'snowyard' && typeof data.scene === 'string' ? Space.unpack(data.scene) : null;
+      if (!value) throw Error();
+      if (message.isConnected && modal.open) newScene(value);
+    } catch {
+      message.textContent = 'Не удалось открыть этот файл. Выбери файл двора, скачанный через «Поделиться».';
+    }
+  });
   function share() {
     closeTools();
     popup(
@@ -596,12 +636,14 @@
       `<p>По ссылке откроется копия двора. Твои следующие изменения останутся у тебя.</p>
       <div class="pair"><input aria-label="Ссылка на двор" readonly>${btn('link', 'link', 'Копировать', 'primary', true)}</div>
       <label class="check"><input type="checkbox"> Открыть как заставку без кнопок</label>
-      <div class="foot">${btn('photo', 'camera', 'Скачать картинку', 'secondary wide', true)}</div><p role="status" id="feedback"></p>`
+      <p>Если ссылка не помещается в сообщение, отправь файл. Его можно открыть в «Моих дворах».</p>
+      ${btn('export', 'copy', 'Файл двора', 'secondary wide', true)}
+      <div class="foot">${btn('photo', 'camera', 'Скачать PNG', 'secondary', true)}${btn('jpeg', 'camera', 'JPEG', 'secondary', true)}</div><p role="status" id="feedback"></p>`
     );
     const input = modal.querySelector('[readonly]'),
       mode = modal.querySelector('[type=checkbox]');
     function refresh() {
-      input.value = entryURL + (mode.checked ? '?wallpaper=1' : '') + Yard.pack(scene);
+      input.value = entryURL + (mode.checked ? '?wallpaper=1' : '') + Space.pack(scene);
       $('#feedback').textContent = mode.checked ? 'Чтобы вернуть кнопки, пошевели мышью.' : '';
     }
     input.onfocus = () => input.select();
@@ -620,65 +662,6 @@
       msg.textContent = document.execCommand('copy')
         ? 'Ссылка скопирована!'
         : 'Выделил ссылку. Скопируй её вручную.';
-    }
-  }
-  async function photo() {
-    const feedback = $('#feedback');
-    const tell = (message) => {
-      if (feedback) feedback.textContent = message;
-      else toast(message);
-    };
-    try {
-      const out = document.createElement('canvas'),
-        f = Math.min(2, 3200 / Math.max(innerWidth, innerHeight));
-      out.width = Math.round(innerWidth * f);
-      out.height = Math.round(innerHeight * f);
-      const ctx = out.getContext('2d');
-      ctx.scale(f, f);
-      const geom = (el) => {
-        const r = el.getBoundingClientRect();
-        return [r.left, r.top, r.width, r.height];
-      };
-      const images = await Promise.all(
-        [...field.children].map(async (b) => {
-          const svg = b.querySelector('svg').cloneNode(true);
-          const box = svg.viewBox.baseVal;
-          svg.setAttribute('width', box.width * 3);
-          svg.setAttribute('height', box.height * 3);
-          const img = new Image();
-          img.src =
-            'data:image/svg+xml;charset=utf-8,' +
-            encodeURIComponent(new XMLSerializer().serializeToString(svg));
-          await img.decode();
-          return { img, b };
-        })
-      );
-      await bg.decode();
-      ctx.drawImage(bg, ...geom(bg));
-      images.sort((a, b) => a.b.style.zIndex - b.b.style.zIndex);
-      for (const { img, b } of images) {
-        const [x, y, w, h] = geom(b);
-        ctx.save();
-        ctx.translate(x + w * 0.53, y + h * 0.922);
-        ctx.scale(w * 0.56, h * 0.088);
-        const shadow = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-        shadow.addColorStop(0, '#2a4295b0');
-        shadow.addColorStop(1, '#4762b600');
-        ctx.fillStyle = shadow;
-        ctx.fillRect(-1, -1, 2, 2);
-        ctx.restore();
-        ctx.drawImage(img, x, y, w, h);
-      }
-      ctx.drawImage(canvas, 0, 0, innerWidth, innerHeight);
-      const blob = await new Promise((resolve) => out.toBlob(resolve, 'image/png'));
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = 'snowyard.png';
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-      tell('Картинка готова!');
-    } catch {
-      tell('Не удалось создать картинку. Открой сайт через GitHub Pages и попробуй ещё раз.');
     }
   }
   function updateFull() {
@@ -714,7 +697,7 @@
         toast('Полный экран недоступен в этом браузере');
       }
     },
-    new: () => newScene(Yard.fresh(true)),
+    new: () => newScene(Space.fresh(true)),
     keep: edit,
     load: (k) => {
       active = k;
@@ -725,6 +708,53 @@
     rename,
     erase,
   };
+  const extra = {
+    export: downloadYard,
+    import: () => $('#importFile').click(),
+    list,
+    setup: () => config(0),
+    pause,
+    quality,
+    front: () => {
+      view.cameraMode(0);
+      view.reset();
+    },
+    look: () => view.focusOn(selection),
+    ground: () => modify(selection, { lift: 0 }),
+    upright: () => modify(selection, { pitch: 0, roll: 0, yaw: 0 }),
+    original: () => modify(selection, { sx: 100, sy: 100, sz: 100 }),
+    photo: () => photo(),
+    jpeg: () => photo('jpg'),
+    defaults: () => {
+      const before = copy(scene),
+        fresh = Space.fresh();
+      for (const k of [
+        'wind',
+        'gust',
+        'powder',
+        'frost',
+        'weather',
+        'fog',
+        'sparkle',
+        'glow',
+        'shimmer',
+        'speed',
+      ])
+        scene[k] = fresh[k];
+      render();
+      record(before);
+      config(3);
+    },
+    more: () => ($('#quantity').textContent = quantity = Math.min(10, quantity + 1)),
+    less: () => ($('#quantity').textContent = quantity = Math.max(1, quantity - 1)),
+    brush: () => {
+      $('#brushToggle').classList.toggle('on');
+      if ($('#brushToggle').classList.contains('on')) toast('Выбери предмет для кисти');
+    },
+    closer: () => view.scrollZoom(0.8),
+    farther: () => view.scrollZoom(1.25),
+  };
+  Object.assign(commands, extra);
   document.addEventListener('click', (e) => {
     if (e.target === modal) {
       const r = modal.getBoundingClientRect();
@@ -739,11 +769,27 @@
     else if (d.pick !== undefined) pick(+d.pick);
     else if (d.part !== undefined) {
       part = +d.part;
-      inspect(selection, false);
+      inspect();
     } else if (d.set) change(d.set, +d.val);
-    else if (d.index !== undefined && (!suppressClick || e.detail === 0)) {
-      if (watching) play(+d.index);
-      else inspect(+d.index);
+    else if (d.mode) {
+      mode = d.mode;
+      view.select(selection, mode);
+      inspect();
+    } else if (d.scene !== undefined) config(+d.scene);
+    else if (d.layout !== undefined) layout(+d.layout);
+    else if (d.extent !== undefined) extent(+d.extent);
+    else if (d.object !== undefined) {
+      choose(+d.object);
+      view.focusOn(+d.object);
+    } else if (d.dup !== undefined) add(scene.items[+d.dup], true);
+    else if (d.cut !== undefined) {
+      selection = +d.cut;
+      remove();
+      list();
+    } else if (d.paint) {
+      brushMode = d.paint;
+      view.paint(d.paint, brushSize);
+      document.querySelectorAll('[data-paint]').forEach((x) => x.classList.toggle('on', b === x));
     }
   });
   document.addEventListener('keydown', (e) => {
@@ -752,35 +798,50 @@
       if (watching) {
         if (!shared) edit();
         else wake();
-      } else if (selection >= 0 || tab >= 0) closeTools();
+      } else if (selection >= 0 || tab >= 0 || !editor.hidden || paintType) closeTools();
       else resetView();
       return;
     }
+    const formControl = ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName);
+    if (
+      (formControl && !(e.target.type === 'range' && (e.ctrlKey || e.metaKey))) ||
+      (e.repeat && e.code === 'Space')
+    )
+      return;
+    if (e.code === 'Space' && e.target.tagName !== 'BUTTON') {
+      e.preventDefault();
+      pause();
+      wake();
+      return;
+    }
+    if (e.code === 'KeyF' && !e.ctrlKey && !e.metaKey) extra.front();
     if (watching) {
       wake();
       return;
     }
-    if (e.target.tagName === 'INPUT') return;
     if ((e.ctrlKey || e.metaKey) && ['KeyZ', 'KeyY'].includes(e.code)) {
       e.preventDefault();
       historyStep(e.code === 'KeyZ' && !e.shiftKey);
       return;
     }
     if (selection < 0) return;
+    const q = scene.items[selection];
     if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault();
       remove();
       return;
     }
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyD') {
+      e.preventDefault();
+      add(q, true);
+      return;
+    }
+    if (e.code === 'KeyQ' || e.code === 'KeyE')
+      modify(selection, { yaw: q.yaw + (e.code === 'KeyQ' ? -5 : 5) });
     const dir = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
     if (dir) {
       e.preventDefault();
-      const q = scene.items[selection],
-        before = copy(scene);
-      q.x = clamp(q.x + dir[0] * (e.shiftKey ? 40 : 8), 0, 1000);
-      q.y = clamp(q.y + dir[1] * (e.shiftKey ? 65 : 15), 0, 1000);
-      layout(field.children[selection], q);
-      record(before);
+      modify(selection, { x: q.x + dir[0] * (e.shiftKey ? 35 : 5), z: q.z + dir[1] * (e.shiftKey ? 35 : 5) });
     }
   });
   window.addEventListener('pointermove', wake, { passive: true });
@@ -794,7 +855,7 @@
     if (e.key === savedKey && e.newValue) {
       try {
         const changes = JSON.parse(e.newValue);
-        if (Object.values(changes).every(Yard.valid)) {
+        if (Object.values(changes).every(Space.valid)) {
           saved = changes;
           if (!shared && saved[active] && JSON.stringify(saved[active]) !== JSON.stringify(scene)) {
             closeTools();
@@ -808,53 +869,15 @@
       } catch {}
     }
   });
-  const canvas = $('#flakes'),
-    brush = canvas.getContext('2d');
-  const particles = Array.from({ length: 470 }, () => ({
-    x: Math.random(),
-    y: Math.random(),
-    s: Math.random(),
-    a: Math.random() * 6.28,
-  }));
-  let then = 0;
-  function snow(now) {
-    requestAnimationFrame(snow);
-    if (now - then < 1000 / 40) return;
-    const dt = Math.min(0.06, (now - then) / 1000);
-    then = now;
-    const { width: w, height: h } = canvas;
-    brush.clearRect(0, 0, w, h);
-    const mode = scene.weather,
-      count = Math.min(
-        particles.length,
-        Math.round([0, 105, 260, 440][mode] * Math.min(1.6, Math.sqrt((w * h) / 1000000)))
-      );
-    if (!count) return;
-    brush.fillStyle = '#fff';
-    for (let i = 0; i < count; i++) {
-      const p = particles[i],
-        r = 1 + p.s ** 3 * 3;
-      if (!reduced.matches) {
-        p.x = (1 + p.x + (((mode === 3 ? 153 : 6) + Math.sin(p.a + now * 0.001) * 12) * dt * r) / w) % 1;
-        p.y = (p.y + (dt * (mode === 3 ? 43 : 18) * r) / h) % 1;
-      }
-      brush.globalAlpha = 0.38 + p.s * 0.47;
-      brush.beginPath();
-      brush.ellipse(p.x * w, p.y * h, r * (mode === 3 ? 2.45 : 1), r, 0.34, 0, Math.PI * 2);
-      brush.fill();
-    }
+  canvasEvents();
+  function canvasEvents() {
+    $('#canvas').addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      toast('3D временно недоступно. Двор сохранён в браузере.');
+    });
+    $('#canvas').addEventListener('webglcontextrestored', () => location.reload());
   }
-  function resize() {
-    resetView();
-    drawBackground();
-    canvas.width = innerWidth;
-    canvas.height = innerHeight;
-    scene.items.forEach((q, i) => layout(field.children[i], q));
-  }
-  window.addEventListener('resize', resize);
   updateFull();
   load();
   start();
-  resize();
-  requestAnimationFrame(snow);
 })();

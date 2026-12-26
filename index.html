@@ -12,24 +12,26 @@
     <meta property="og:title" content="Снежный двор" />
     <meta property="og:description" content="Слепи снеговиков, укрась двор и поделись им с друзьями." />
     <meta property="og:image" content="https://banddik90-blip.github.io/snowyard/assets/preview.jpg" />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
-    <title>Снежный двор</title>
+    <meta property="og:image:width" content="1600" />
+    <meta property="og:image:height" content="900" />
+    <title>Снежный двор · 3D</title>
     <link rel="icon" href="assets/snow.svg" />
-    <link rel="preload" href="assets/evening.webp" as="image" />
+    <link rel="preload" crossorigin="anonymous" href="assets/evening.webp" as="image" />
     <link rel="stylesheet" href="style.css" />
     <script defer src="model.js"></script>
     <script defer src="art.js"></script>
     <script defer src="ui.js"></script>
-    <script defer src="app.js"></script>
+    <script defer src="space.js"></script>
+    <script defer src="panels.js"></script>
+    <script type="module" src="app.js"></script>
   </head>
   <body>
     <main id="stage" aria-label="Зимний двор">
-      <div id="world">
-        <img id="landscape" src="assets/evening.webp" alt="" draggable="false" />
-        <div id="objects"></div>
-      </div>
-      <canvas id="flakes" aria-hidden="true"></canvas>
+      <p id="unsupported" hidden>
+        Для объёмной сцены нужен WebGL 2. Проверь аппаратное ускорение в браузере и обнови страницу.
+      </p>
+      <canvas id="canvas" tabindex="0" aria-label="Трёхмерная сцена"></canvas>
+      <div id="frost"></div>
     </main>
     <header class="edit">
       <h1 id="brand"><span id="mascot"></span>Снежный двор</h1>
@@ -51,7 +53,39 @@
         </button>
       </div>
     </header>
+    <aside id="rail" class="edit">
+      <button
+        data-do="setup"
+        title="Настройки двора"
+        aria-label="Настройки двора"
+        data-icon="sliders"
+      ></button>
+      <button data-do="list" title="Предметы во дворе" aria-label="Предметы во дворе" data-icon="layers">
+        <small id="total"></small>
+      </button>
+      <button data-do="quality" title="Графика" aria-label="Графика" data-icon="quality"></button>
+    </aside>
+    <aside id="cameraRail" class="edit">
+      <button data-do="pause" title="Пауза" aria-label="Пауза" data-icon="pause"></button>
+      <button data-do="front" title="Общий вид · F" aria-label="Общий вид" data-icon="front"></button>
+      <button data-do="closer" title="Приблизить" aria-label="Приблизить" data-icon="plus"></button>
+      <button data-do="farther" title="Отдалить" aria-label="Отдалить" data-icon="minus"></button>
+    </aside>
+    <div id="brushTools" class="panel edit" hidden></div>
     <div id="watchBar">
+      <select id="cameraPath" class="glass" aria-label="Режим камеры">
+        <option value="0">Свободная камера</option>
+        <option value="1">Облёт двора</option>
+        <option value="2">Слежение</option>
+      </select>
+      <button class="glass" data-do="pause" data-icon="pause" aria-label="Пауза" title="Пауза"></button>
+      <button
+        class="glass"
+        data-do="front"
+        data-icon="front"
+        aria-label="Общий вид"
+        title="Общий вид"
+      ></button>
       <button
         class="glass"
         data-do="photo"
@@ -73,7 +107,6 @@
         <button data-do="full" data-icon="full" aria-label="На весь экран" title="На весь экран"></button>
       </div>
     </nav>
-    <button id="resetZoom" class="glass" data-do="reset" data-icon="zoom" hidden>Общий вид</button>
     <section id="palette" class="panel edit" aria-label="Палитра" hidden></section>
     <section id="editor" class="panel edit" aria-label="Настройки предмета" hidden></section>
     <dialog id="modal" aria-labelledby="modalName"></dialog>
